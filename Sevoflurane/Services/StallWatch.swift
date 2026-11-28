@@ -132,9 +132,7 @@ final class StallWatch {
         /// Frames the process has put on screen; one that draws is moving
         /// even at no measurable CPU.
         var presents: @Sendable (pid_t) -> UInt64? = { pid in
-            PresentStats.presents(of: pid) ?? PresentStats.presents(
-                of: pid, in: SteamBottle.companion.appendingPathComponent(".sevo/run"),
-            )
+            PresentStats.presents(of: pid)
         }
         var mainThreadSilence: @Sendable (pid_t) -> TimeInterval? = { pid in
             PresentStats.mainThreadSilence(of: pid)

@@ -154,7 +154,7 @@ nonisolated enum GameEnding {
             .map(\.pid))
         guard !exact.isEmpty else { return [] }
         let patterns = names.map { NSRegularExpression.escapedPattern(for: $0) }
-        let scoped = await ClientLifecycle.bottleProcessIDs(matchingAnyOf: patterns, in: BottleTarget.gameScope)
+        let scoped = await ClientLifecycle.bottleProcessIDs(matchingAnyOf: patterns, in: BottleTarget.inScope)
             .filter(exact.contains)
         let own = AdoptedPrograms.program(appID).map { processes(startedFrom: $0.path, in: entries) } ?? []
         return scoped + own.filter { !scoped.contains($0) }

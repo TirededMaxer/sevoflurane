@@ -5,13 +5,7 @@
 ## Will my game run?
 
 The [community compatibility database](https://kagerou.glass/sevoflurane/games/)
-shows how games run on different Macs and renderers. It grows from actual play
-sessions recorded by Sevoflurane when players opt in to **Share run statistics**.
-Shared runs include the engine, renderer, hardware, resolution, gameplay frame
-rate and how the session ended; the database uses these to calculate its verdicts.
-
-To contribute, enable **Settings › General › Privacy › Share run statistics**
-and play. Games appear as players share their runs.
+shows how games run on different Macs and renderers. This fork reads the database and keeps its own run records on the Mac.
 
 <p align="center"><a href="https://kagerou.glass/sevoflurane/games/"><img src=".github/compatibility.svg" alt="Find your game — community compatibility database" width="360" height="80"></a></p>
 
@@ -441,9 +435,7 @@ runs on CrossOver.
   running. While a game runs, the Dock's own Options menu on its tile offers
   Keep in Dock too.
 - **(Dormison)** A kept tile has a menu of its own while the game is not
-  running: Play, Play with a renderer, Game Settings…; a HoYoverse game's tile
-  shows "update" when a newer build is out and a progress bar while it
-  downloads.
+  running: Play, Play with a renderer, Game Settings….
 - **(Dormison)** Settings › General › Games folder in the Dock keeps a folder
   of every game that has run beside the Dock's other folders: each game under
   its own icon, the last played on top. Spotlight finds the games by name as

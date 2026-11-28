@@ -16,7 +16,7 @@ struct EngineReleaseTests {
     }
 
     @Test
-    func `the SDL bus stays on for Dormison releases, and only there`() {
+    func `CrossOver and Dormison releases enable the SDL gamepad bus`() {
         #expect(Engine.managed(version: "dormison-r1").keepsSDLBus)
         #expect(Engine.managed(version: "dormison-b2").keepsSDLBus)
         #expect(Engine.managed(version: "dormison-b2-dev").keepsSDLBus)

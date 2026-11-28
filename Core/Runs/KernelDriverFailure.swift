@@ -142,11 +142,11 @@ nonisolated enum KernelDriverFailure {
         return nil
     }
 
-    /// The frames each process of the bottle and its companion prefix has
+    /// The frames each process of the bottle has
     /// presented, from the driver's counter pages (``PresentStats``). A page
     /// outlives a killed process, so a count stands after its process is gone.
     static func countedFrames(
-        in directories: [URL] = [SteamBottle.root, SteamBottle.companion].map { $0.appendingPathComponent(".sevo/run") },
+        in directories: [URL] = [SteamBottle.root.appendingPathComponent(".sevo/run")],
     ) -> [pid_t: UInt64] {
         var counted: [pid_t: UInt64] = [:]
         for page in directories.flatMap(PresentStats.pages(in:)) {
