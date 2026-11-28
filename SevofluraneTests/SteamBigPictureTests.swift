@@ -42,6 +42,33 @@ extension AppKitPresentationTests {
         }
 
         @Test
+        func menuPopupUsesItsOriginalDocumentInsideBigPicture() throws {
+            let host = SteamWebHost()
+            let parent = SteamWindow(webView: SteamWebView(), role: .bigPicture, name: "SP BPM_uid0",
+                                    size: CGSize(width: 900, height: 600), origin: nil, host: host)
+            host.popups[ObjectIdentifier(parent.webView)] = parent
+            parent.realize()
+            defer { parent.detach(reason: .pageTeardown) }
+            let window = try #require(parent.nsWindow)
+            for id in 1...2 {
+                let page = SteamWebView()
+                let popup = SteamWindow(webView: page, role: .auxiliary, name: "",
+                                        size: CGSize(width: 540, height: 700), origin: nil, host: host)
+                host.popups[ObjectIdentifier(page)] = popup
+                #expect(popup.perform("__embedBrowserView", [parent.name, id]) as? Bool == true)
+                #expect(host.window(for: page) == nil)
+                #expect(page.window === window)
+                #expect(page.isHidden)
+                _ = parent.perform("__bv", [id, "bounds", 10, 15, 320, 450])
+                _ = parent.perform("__bv", [id, "visible", true])
+                #expect(!page.isHidden)
+                #expect(page.frame.size == CGSize(width: 320, height: 450))
+                _ = parent.perform("__bv", [id, "destroy"])
+                #expect(page.superview == nil)
+            }
+        }
+
+        @Test
         func windowedBigPictureDoesNotAcquireFullscreen() {
             let popup = SteamWindow(webView: WKWebView(), role: .auxiliary, name: "",
                 size: CGSize(width: 900, height: 600), origin: nil, host: nil)

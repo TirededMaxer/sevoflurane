@@ -846,7 +846,9 @@
     });
   }
 
-  function makeBrowserView(params) {
+  var pendingPopupViews = new Map();
+
+  function makeBrowserView(params, popup) {
     var host = null;
     var parentId = params && params.parentPopupBrowserID;
     if (typeof parentId === "number" && browserIdWindows[parentId]
@@ -863,17 +865,31 @@
         catch (e) { return false; }
       }).pop() || popupWindows[popupWindows.length - 1] || window;
     }
-    if (nativeWindowHandler(host)) return makeNativeBrowserView(params, host);
+    if (nativeWindowHandler(host)) return makeNativeBrowserView(params, host, popup);
     return makeIframeBrowserView(params, host);
   }
 
-  function makeNativeBrowserView(params, host) {
+  function makeNativeBrowserView(params, host, popup) {
     var id = nextBrowserViewId++;
-    function send(method, args) {
+    var attached = null;
+    var popupWindow = null;
+    function attach(win) {
+      popupWindow = win;
+      attached = nativeWindowHandler(win).postMessage({
+        fn: "__embedBrowserView", args: [host.name, id]
+      });
+      return attached;
+    }
+    function post(method, args) {
       /* The handler is re-resolved per call — see nativeWindowHandler. */
       var handler = nativeWindowHandler(host);
       if (!handler) return;
       handler.postMessage({ fn: "__bv", args: [id, method].concat(args || []) });
+    }
+
+    function send(method, args) {
+      if (attached) attached.then(function (ok) { if (ok) post(method, args); });
+      else if (!popup) post(method, args);
     }
 
     var listeners = {};
@@ -891,7 +907,8 @@
     }
     host.__sevoBV = host.__sevoBV || {};
     host.__sevoBV[id] = fire;
-    send("create", [JSON.stringify(params || {})]);
+    if (popup) pendingPopupViews.set(params.strName, attach);
+    else send("create", [JSON.stringify(params || {})]);
 
     var view = {
       on: function (ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
@@ -922,7 +939,9 @@
         return true;
       },
       Destroy: function () {
+        if (pendingPopupViews.get(params.strName) === attach) pendingPopupViews.delete(params.strName);
         send("destroy");
+        if (popupWindow && !popupWindow.closed) popupWindow.close();
         delete host.__sevoBV[id];
       },
       __params: params,
@@ -1003,7 +1022,7 @@
       return v;
     },
     CreatePopup: function (params) {
-      var v = makeBrowserView(params || {});
+      var v = makeBrowserView(params || {}, true);
       browserViews.push(v);
       return { strCreateURL: "about:blank", browserView: v };
     },
@@ -1042,7 +1061,9 @@
            rather than the window-features string. Both are sent through the
            popup's own handler, which identifies it without a handshake. */
         var handler = nativeWindowHandler(win);
-        var adopted = handler ? handler.postMessage({
+        var attach = pendingPopupViews.get(name);
+        pendingPopupViews.delete(name);
+        var adopted = attach ? attach(win) : handler ? handler.postMessage({
             fn: "__adopt",
             args: [String(name || ""), String(url || "").split("?")[1] || ""],
           }) : Promise.resolve();

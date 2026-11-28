@@ -6,7 +6,7 @@ import WebKit
 /// The click that selects a Steam window also belongs to its original page.
 /// Waiting for a second click makes desktop controls behave differently from
 /// Steam, just as it does for a never-key menu panel.
-final class SteamWebView: WKWebView {
+class SteamWebView: WKWebView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
         true
     }
@@ -14,7 +14,7 @@ final class SteamWebView: WKWebView {
 
 /// Embedded pages use Steam's existing find bar. Cmd-F must notify that
 /// bar instead of vanishing into the unimplemented CEF keyboard shortcut.
-final class SteamBrowserWebView: WKWebView {
+final class SteamBrowserWebView: SteamWebView {
     var onFind: (() -> Void)?
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {

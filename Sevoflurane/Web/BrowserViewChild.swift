@@ -133,11 +133,28 @@ final class BrowserViewChild: NSObject {
 
     /// The user scripts every page gets; the custom style's is added and
     /// removed beside them.
-    private let baseScripts: [WKUserScript]
+    private let baseScripts: [WKUserScript]?
+
+    /// Steam writes this popup document itself and mounts React into it. Keep
+    /// the exact browsing context returned by window.open as the child view.
+    init(popup: WKWebView, id: Int, container: NSView, hostPage: WKWebView, host: SteamWebHost) {
+        webView = popup
+        self.id = id
+        self.container = container
+        self.hostPage = hostPage
+        self.host = host
+        baseScripts = nil
+        super.init()
+        webView.isHidden = true
+        webView.autoresizingMask = [.minYMargin]
+        container.addSubview(webView)
+    }
 
     /// Puts `stylesheet` on the open page and every page loaded after it, or
     /// takes the custom style off them for `nil`.
     func setUserStylesheet(_ stylesheet: String?) {
+        // Popup documents inherit the shared Steam UI user content controller.
+        guard let baseScripts else { return }
         let controller = webView.configuration.userContentController
         controller.removeAllUserScripts()
         for script in baseScripts {
@@ -201,6 +218,9 @@ final class BrowserViewChild: NSObject {
     }
 
     func setVisible(_ visible: Bool) {
+        if visible, baseScripts == nil, let container {
+            container.addSubview(webView, positioned: .above, relativeTo: nil)
+        }
         webView.isHidden = !visible
     }
 

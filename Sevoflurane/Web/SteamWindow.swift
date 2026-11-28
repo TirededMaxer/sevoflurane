@@ -388,6 +388,24 @@ final class SteamWindow: NSObject {
             // own error boundary swallows. Diagnostic for the intermittent
             // library crash; goes to the event log a bug report attaches.
             host?.notePageError(string(args, 0))
+        case "__embedBrowserView":
+            guard name.isEmpty, let host, let id = args.last as? Int, id > 0,
+                  let parent = host.popups.values.first(where: { $0.name == self.string(args, 0) && $0 !== self }),
+                  !parent.usesOriginalGameOverlay,
+                  let container = parent.parkedDesktopContent ?? parent.window?.contentView
+            else { return false }
+            // If the delayed orphan fallback ran first, release its unused frame.
+            if let window {
+                if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor); self.mouseMonitor = nil }
+                window.delegate = nil
+                window.close()
+                self.window = nil
+            }
+            parent.browserViews[id]?.destroy()
+            parent.browserViews[id] = BrowserViewChild(popup: webView, id: id, container: container,
+                                                       hostPage: parent.webView, host: host)
+            host.popups.removeValue(forKey: ObjectIdentifier(webView))
+            return true
         case "__bv":
             // An identity, not a measurement — read as an integer so a stray
             // `NaN` cannot trap `Int(_:)` on the way in.

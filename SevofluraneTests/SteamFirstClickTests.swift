@@ -51,6 +51,7 @@ struct SteamFirstClickTests {
         let web = SteamWebView()
         let content = SteamContentView(frame: .zero)
         #expect(web.acceptsFirstMouse(for: nil))
+        #expect(SteamBrowserWebView().acceptsFirstMouse(for: nil))
         #expect(content.acceptsFirstMouse(for: nil))
     }
 
