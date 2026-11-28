@@ -214,8 +214,7 @@ final class SteamWindow: NSObject {
     /// promise, so it must stay JSON-representable.
     func perform(_ function: String, _ args: [Any]) -> Any? {
         if let call = SteamSurface.WindowCall(rawValue: function) { return answer(call, args) }
-        performOwn(function, args)
-        return nil
+        return performOwn(function, args)
     }
 
     /// Answers one of Steam's own window calls (``SteamSurface/WindowCall``).
@@ -233,16 +232,16 @@ final class SteamWindow: NSObject {
             hide()
         case .close:
             close()
-        case "Minimize":
+        case .minimize:
             // Steam minimizes the chat it just opened for a message so it
             // flashes in the taskbar; miniaturizing a window that was never
             // shown would put a phantom in the Dock instead.
             window?.miniaturize(nil)
-        case "ToggleMaximize":
+        case .toggleMaximize:
             window?.zoom(nil)
         case .toggleFullScreen:
             window?.toggleFullScreen(nil)
-        case "MoveTo", "MoveToLocation":
+        case .moveTo, .moveToLocation:
             // A third argument carries the target monitor's scale factor,
             // because on Windows these are physical pixels. AppKit points are
             // already the page's own units, so it is dropped.
@@ -257,7 +256,7 @@ final class SteamWindow: NSObject {
                 let size = Self.clampedSize(width: size[0], height: size[1])
                 resizeTo(width: size.width, height: size.height)
             }
-        case "PositionWindowRelative":
+        case .positionWindowRelative:
             if !ownsScreenPlacement, role != .gameOverlay, let frame = geometry(args, at: 1 ..< 5, from: function) {
                 let size = Self.clampedSize(width: frame[2], height: frame[3])
                 positionRelative(
@@ -306,7 +305,7 @@ final class SteamWindow: NSObject {
     }
 
     /// Takes one message of the shim or of an injected script.
-    private func performOwn(_ function: String, _ args: [Any]) {
+    private func performOwn(_ function: String, _ args: [Any]) -> Any? {
         switch function {
         case "__adopt":
             adopt(name: string(args, 0), parameters: string(args, 1))
@@ -410,6 +409,7 @@ final class SteamWindow: NSObject {
             // (``SteamSurface/WindowCall/unanswered``).
             break
         }
+        return nil
     }
 
     // swiftlint:enable cyclomatic_complexity function_body_length

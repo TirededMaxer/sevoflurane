@@ -153,3 +153,31 @@ private struct ReportFace: View {
         }
     }
 }
+
+private extension RunDiagnosis.Action {
+    /// Whether taking it changes how the game starts next time.
+    var changesTheGame: Bool {
+        switch self {
+        case .apply, .install: true
+        case .open, .sendReport: false
+        }
+    }
+}
+
+private extension RunDiagnosis.Cause {
+    /// The symbol beside the first finding.
+    var symbol: String {
+        switch self {
+        case .kernelDriver: "lock.shield"
+        case .missingLibrary: "shippingbox"
+        case .videoDecodedNothing: "film"
+        case .suggestedFix: "person.2"
+        case .unityStartup, .unrealException, .crashed, .quitWhileStarting: "exclamationmark.triangle.fill"
+        case .stalled: "hourglass"
+        case .notAnswering: "hand.raised"
+        case .threadSpin: "cpu"
+        case .droppedShader: "square.dashed"
+        case .unexplained: "questionmark.circle"
+        }
+    }
+}
