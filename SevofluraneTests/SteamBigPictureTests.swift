@@ -15,13 +15,16 @@ extension AppKitPresentationTests {
             #expect(popup.role == .bigPicture)
             #expect(popup.requestsInitialFullScreen)
             let window = try #require(popup.nsWindow)
-            let original = window.frame
             let completed = FullscreenCompletion()
+            let entering = NotificationCenter.default.addObserver(forName: NSWindow.willEnterFullScreenNotification,
+                object: window, queue: .main) { _ in MainActor.assumeIsolated { completed.windowedFrame = window.frame } }
             let entered = NotificationCenter.default.addObserver(forName: NSWindow.didEnterFullScreenNotification,
                 object: window, queue: .main) { _ in MainActor.assumeIsolated { completed.entered = true } }
             let exited = NotificationCenter.default.addObserver(forName: NSWindow.didExitFullScreenNotification,
                 object: window, queue: .main) { _ in MainActor.assumeIsolated { completed.exited = true } }
-            defer { NotificationCenter.default.removeObserver(entered); NotificationCenter.default.removeObserver(exited) }
+            defer {
+                for observer in [entering, entered, exited] { NotificationCenter.default.removeObserver(observer) }
+            }
             popup.show(activating: true)
             for _ in 0..<100 {
                 if completed.entered { break }
@@ -38,7 +41,12 @@ extension AppKitPresentationTests {
             }
             #expect(completed.exited)
             #expect(!window.styleMask.contains(.fullScreen))
-            #expect(window.frame == original)
+            // show() applies desktop placement before AppKit begins the fullscreen transition.
+            let original = try #require(completed.windowedFrame)
+            #expect(window.frame.size == original.size)
+            let pixel = 1 / window.backingScaleFactor
+            #expect(abs(window.frame.minX - original.minX) <= pixel)
+            #expect(abs(window.frame.minY - original.minY) <= pixel)
         }
 
         @Test
@@ -81,6 +89,7 @@ extension AppKitPresentationTests {
 
     @MainActor
     private final class FullscreenCompletion {
+        var windowedFrame: NSRect?
         var entered = false
         var exited = false
     }
