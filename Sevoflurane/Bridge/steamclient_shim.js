@@ -1050,9 +1050,8 @@
       if (browserIdWindows[id] !== window && browserIdWindows[id].closed) delete browserIdWindows[id];
     });
     if (win) {
-      supplyChromiumSurface(win);
       try {
-        if (nativeWindowHandler(win)) installIdleCallbacks(win);
+        installIdleCallbacks(win);
         popupWindows.push(win);
         win.__sevoBrowserID = nextBrowserWindowId++;
         browserIdWindows[win.__sevoBrowserID] = win;

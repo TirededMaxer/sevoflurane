@@ -47,7 +47,7 @@ struct ChromiumSurfaceTests {
         let url = try #require(Bundle.main.url(forResource: "steamclient_shim", withExtension: "js"))
         let shim = try String(contentsOf: url, encoding: .utf8)
         for name in ChromiumSurface.suppliedByShim {
-            #expect(shim.contains("w.\(name) = function"), "supplyChromiumSurface does not install \(name)")
+            #expect(shim.contains("win.\(name) = function"), "installIdleCallbacks does not install \(name)")
         }
         let listed = Set(ChromiumSurface.chromiumOnly.map(\.name))
         #expect(ChromiumSurface.suppliedByShim.isSubset(of: listed))

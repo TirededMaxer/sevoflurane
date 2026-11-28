@@ -86,7 +86,7 @@ final class NativeSteamDialogWindow: NSObject, NSWindowDelegate, WKNavigationDel
         let families = Set((snapshot.controls ?? []).compactMap { $0.font?.family } + [snapshot.font?.family].compactMap { $0 })
         let sources = fonts.sources(for: families)
         guard let fontData = try? JSONEncoder().encode(sources), let fontJSON = String(data: fontData, encoding: .utf8) else { return }
-        webView.evaluateJavaScript("window.updateOriginal(\(json),\(fontJSON))")
+        webView.evaluateJavaScript("window.__sevoUpdateOriginal(\(json),\(fontJSON))")
     }
 
     func webView(_: WKWebView, didFinish _: WKNavigation!) {
@@ -190,7 +190,7 @@ final class NativeSteamDialogWindow: NSObject, NSWindowDelegate, WKNavigationDel
         if(c.iconBGRA&&/^[0-9a-f]{8192}$/.test(c.iconBGRA)){const bytes=Uint8ClampedArray.from(c.iconBGRA.match(/../g),x=>parseInt(x,16));for(let i=0;i<bytes.length;i+=4){const b=bytes[i];bytes[i]=bytes[i+2];bytes[i+2]=b;const a=bytes[i+3];if(a>0&&a<255)for(let j=0;j<3;j++)bytes[i+j]=Math.min(255,Math.round(bytes[i+j]*255/a))}const canvas=document.createElement('canvas');canvas.width=32;canvas.height=32;canvas.getContext('2d').putImageData(new ImageData(bytes,32,32),0,0);el.src=canvas.toDataURL()}
       }else{el.textContent=(c.style&0x80)?c.text:displayTitle(c.text);el.style.textAlign=(c.style&31)===1?'center':(c.style&31)===2?'right':'left'}
     }
-    window.updateOriginal=function(snapshot,fontSources){
+    window.__sevoUpdateOriginal=function(snapshot,fontSources){
       original=snapshot;
       document.getElementById('fonts').textContent=Object.entries(fontSources).map(([family,url])=>'@font-face{font-family:'+JSON.stringify(family)+';src:url('+JSON.stringify(url)+')}').join('\n');
       for(const key of ['face','buttonText','window','windowText','highlight','highlightText','shadow','light','grayText','caption','captionText']){const value=rgb(snapshot[key]);if(value)document.documentElement.style.setProperty('--'+key,value)}

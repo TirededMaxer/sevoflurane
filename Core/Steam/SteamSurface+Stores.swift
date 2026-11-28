@@ -102,6 +102,8 @@ nonisolated extension SteamSurface {
     private static let popups: [Entry] = [
         member("strName", "attaching the popup browser view to its Steam window"),
         member("OnScrollParentScroll", "removing showcase drag listeners from their original window"),
+        member("OnGlobalMouseMove", "removing showcase drag listeners from their original window"),
+        member("OnGlobalMouseUp", "removing showcase drag listeners from their original window"),
         member("m_refOuter", "removing showcase drag listeners from their original window"),
         member("m_refSortableContainer", "removing showcase drag listeners from their original window"),
         member("m_resizeObserver", "removing showcase drag listeners from their original window"),
@@ -113,7 +115,6 @@ nonisolated extension SteamSurface {
     ]
 
     private static let modals: [Entry] = [
-        member("fnOnClose", "closing a popup modal the way Steam does"),
         member("Hide", "closing a menu through its own instance", passes: 0),
     ]
 
@@ -122,7 +123,6 @@ nonisolated extension SteamSurface {
         member("ShowPopupFriendsList", "opening the friends list", passes: 3),
         member("UIStore", "the friends UI's store"),
         member("ShowFriendChatDialogWhenReady", "opening a friend conversation", passes: 4),
-        member("SettingsStore", "the friends settings"),
         member("BShowIncomingChatMessages", "refusing chat windows nobody asked for", passes: 0),
         member("GetPlayer", "a friend's own sound setting", passes: 1),
     ]

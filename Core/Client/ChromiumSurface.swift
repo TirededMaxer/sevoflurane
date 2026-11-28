@@ -5,7 +5,7 @@ import Foundation
 ///
 /// An unchecked call to a Chromium-only function throws in WebKit, and Steam's
 /// error boundary replaces the window with "Something went wrong while
-/// displaying this content". The shim supplies some (`supplyChromiumSurface`
+/// displaying this content". The shim supplies some (`installIdleCallbacks`
 /// in `steamclient_shim.js`); this audit runs on every new bundle and logs
 /// any call it does not cover.
 nonisolated enum ChromiumSurface {
@@ -42,7 +42,7 @@ nonisolated enum ChromiumSurface {
         API("getScreenDetails"),
     ]
 
-    /// The members `supplyChromiumSurface` installs on every window.
+    /// The members `installIdleCallbacks` installs on every window.
     static let suppliedByShim: Set<String> = [
         "requestIdleCallback",
         "cancelIdleCallback",
@@ -74,7 +74,7 @@ nonisolated enum ChromiumSurface {
     static func sentence(for finding: Finding) -> String {
         "Steam's UI calls \(finding.api) without checking for it, and WebKit does not have it — "
             + "the window that reaches this call will fail with \"Something went wrong\". "
-            + "Supply it in supplyChromiumSurface (steamclient_shim.js). "
+            + "Supply it in installIdleCallbacks (steamclient_shim.js). "
             + "\(finding.file): …\(finding.excerpt)…"
     }
 

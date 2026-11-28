@@ -195,9 +195,6 @@ nonisolated extension SteamSurface {
             .constant, "SteamClient.OpenVR", "recognizing the refusal of a SteamVR call, which a bottle has no SteamVR for",
             .text(["SteamClient.OpenVR."]), tokens: ["SteamClient.OpenVR", "OpenVR"],
         ),
-        Entry(.constant, "ui_steam_message_old_smooth", "a message sound the Mac's notification replaces", .text(["ui_steam_message_old_smooth"])),
-        Entry(.constant, "steam_chatroom_notification", "a message sound the Mac's notification replaces", .text(["steam_chatroom_notification"])),
-        Entry(.constant, "steam_at_mention", "a message sound the Mac's notification replaces", .text(["steam_at_mention"])),
         Entry(
             .constant, "root menu names", "the five menus mirrored into the Mac's menu bar: Steam, View, Friends, Games, Help",
             .unchecked("the names are localization values, which the scripts hold as keys"), tokens: [],

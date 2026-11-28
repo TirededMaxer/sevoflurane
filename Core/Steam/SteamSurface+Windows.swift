@@ -205,7 +205,6 @@ nonisolated extension SteamSurface {
         Entry(.message, transportSocketPath, "tunneling the UI's protobuf socket through the client's own context", .text(["transportsocket"])),
         Entry(.message, loopbackHost, "the origin Steam's web properties allow, behind the same-origin proxy", .text([loopbackHost])),
         Entry(.message, "parentPopupBrowserID", "the window a new browser view belongs to", .identifier(passes: nil)),
-        Entry(.message, "strInitialURL", "the page a browser view opens on, loaded by the host", .identifier(passes: nil)),
         Entry(.message, "strCreateURL", "what CreatePopup hands back with its view", .identifier(passes: nil)),
         Entry(.message, "bCanGoBack", "a browser view's history state, as Steam reads it", .identifier(passes: nil)),
         Entry(.message, "bCanGoForward", "a browser view's history state, in the shape the client answers with", .unchecked(unread)),

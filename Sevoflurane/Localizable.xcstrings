@@ -1,6 +1,28 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@ needs a Windows kernel driver, which cannot run on a Mac." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 需要 Windows 内核驱动，而内核驱动无法在 Mac 上运行。"
+          }
+        }
+      }
+    },
+    "Experimental. Games write each texture to memory once." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "实验性。游戏只需将每个纹理写入内存一次。"
+          }
+        }
+      }
+    },
     "Steam Cloud" : {
       "localizations" : {
         "en" : {

@@ -132,7 +132,10 @@ struct SteamSurfaceDriftTests {
         }
         func checkSelector(_ selector: Substring, _ unit: Sources.Unit) {
             for match in selector.matches(of: #/[.#](-?[A-Za-z_][\w-]*)/#) { check(String(match.1), unit) }
-            for match in selector.matches(of: #/\[[\w-]+[~|^$*]?=\\?["']?([\w-]+)/#) { check(String(match.1), unit) }
+            for match in selector.matches(of: #/\[([\w-]+)[~|^$*]?=\\?["']?([\w-]+)/#) {
+                // ARIA roles and HTML drag flags use standard browser values.
+                if match.1 != "role", match.1 != "draggable" { check(String(match.2), unit) }
+            }
         }
         for unit in Sources.scripts where !Sources.ownPages.contains(unit.path) {
             for match in unit.text.matches(of: #/(?:querySelector(?:All)?|closest|matches)\(\s*(["'])(.*?)\1/#) {
@@ -388,7 +391,7 @@ private enum Sources {
     ]
 
     /// Sources whose markup and style rules are a page of the app's own.
-    static let ownPages: Set<String> = ["Sevo/PerfReport.swift"]
+    static let ownPages: Set<String> = ["Sevo/PerfReport.swift", "Sevoflurane/Web/NativeSteamDialogWindow.swift"]
 
     /// Snake-case properties that are the app's own.
     static let snakeOwn: Set<String> = []
