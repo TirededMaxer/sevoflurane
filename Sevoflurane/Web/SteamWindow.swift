@@ -15,6 +15,7 @@ final class SteamWindow: NSObject {
 
     /// Set by Steam on windows whose close button hides rather than closes.
     private var hidesOnClose = false
+    private var hasControllerFocus = false
     private var isClosed = false
     private var desktopShowTask: Task<Void, Never>?
     private var desktopShowWanted = false
@@ -163,6 +164,7 @@ final class SteamWindow: NSObject {
     /// chrome all follow the role. The page stays loaded; the old window goes
     /// without the close path, which would tell Steam the popup closed.
     private func rebuild(as newRole: SteamWindowRole) {
+        setBigPictureControllerFocus(false)
         role = newRole
         applyOcclusionPolicy()
         titleObservation = nil
@@ -428,6 +430,7 @@ final class SteamWindow: NSObject {
             if self.name.isEmpty, !name.isEmpty {
                 self.name = name
                 role = SteamWindowRole(popupName: name)
+                setBigPictureControllerFocus(window?.isKeyWindow == true)
                 if usesOriginalGameOverlay {
                     window?.ignoresMouseEvents = true
                     window?.orderOut(nil)
@@ -889,6 +892,7 @@ final class SteamWindow: NSObject {
 
     /// Drops the window and the page without asking the page to close itself.
     func detach(reason: DetachReason) {
+        setBigPictureControllerFocus(false)
         desktopShowWanted = false
         desktopShowActivating = false
         cancelPendingKeyboardPress()
@@ -1043,7 +1047,21 @@ extension SteamWindow: NSWindowDelegate {
         return false
     }
 
+    // The foreground window lives in AppKit. Tell Windows Steam when to
+    // activate its ClientUI controller layout and when to return it to the game.
+    private func setBigPictureControllerFocus(_ focused: Bool) {
+        guard role == .bigPicture, hasControllerFocus != focused,
+              let context = host?.context?.webView else { return }
+        hasControllerFocus = focused
+        context.evaluateJavaScript("window.SteamClient?.Input?.ForceConfiguratorFocus?.(\(focused))")
+    }
+
+    func windowDidResignKey(_: Notification) {
+        setBigPictureControllerFocus(false)
+    }
+
     func windowDidBecomeKey(_: Notification) {
+        setBigPictureControllerFocus(true)
         cancelPendingKeyboardPress()
         ensureWebKeyboardResponder()
         clearHoverAppearance()
