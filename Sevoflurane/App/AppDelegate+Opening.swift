@@ -73,7 +73,7 @@ extension AppDelegate {
                     }
                     try? await Task.sleep(for: .seconds(1))
                 }
-                (menuBarPopover?.quickLaunch ?? dockQuickLaunch).launch(entry, renderer: renderer, origin: .dock)
+                (menuBarPopover?.quickLaunch ?? dockQuickLaunch).launch(entry, renderer: renderer)
             }
             return
         }

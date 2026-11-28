@@ -83,20 +83,13 @@ final class QuickLaunchStore {
     /// during a slow first companion launch would otherwise start another game.
     private(set) var launching: Set<Int> = []
 
-    /// Where a launch was asked for: a Dock tile hears a refusal only as a notification.
-    enum Origin {
-        case popover
-        case dock
-    }
-
     /// Starts a program through the daemon, which is the bottle's one parent.
-    func launch(_ entry: AdoptedPrograms.Entry, renderer: Renderer? = nil, origin: Origin = .popover) {
+    func launch(_ entry: AdoptedPrograms.Entry, renderer: Renderer? = nil) {
         guard simulated == nil, launching.insert(entry.id).inserted else { return }
         ActivationPolicy.claimRightForALaunch()
         let ticket = launchHooks?.pressed(entry.id) ?? nil
         let query = renderer.map { "&renderer=\($0.rawValue)" } ?? ""
         Task(name: "Launch \(entry.name)") {
-            // Long enough for a first launch that creates a companion prefix (SteamParent).
             guard let reply = await DaemonService.postReply(
                 "/program/launch?id=\(entry.id)\(query)", timeout: 240,
             ) else {
@@ -104,11 +97,6 @@ final class QuickLaunchStore {
                     .client,
                     "could not start \(entry.name): the background helper did not answer",
                 )
-                if origin == .dock, let delegate = NSApp.delegate as? AppDelegate {
-                    delegate.notifications.postLaunchDeclined(
-                        name: entry.name, reason: String(localized: "The background helper did not answer."),
-                    )
-                }
                 launching.remove(entry.id)
                 launchHooks?.ended(entry.id, ticket)
                 return
@@ -120,9 +108,6 @@ final class QuickLaunchStore {
             // 409: already starting or running, which the helper logs itself.
             if reply.status != 409 {
                 EventLog.shared.log(.client, "could not start \(entry.name): \(Self.reason(reply.data))")
-            }
-            if origin == .dock, let delegate = NSApp.delegate as? AppDelegate {
-                delegate.notifications.postLaunchDeclined(name: entry.name, reason: Self.reason(reply.data))
             }
             launchHooks?.ended(entry.id, ticket)
         }
