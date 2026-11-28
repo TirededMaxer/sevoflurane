@@ -46,8 +46,8 @@ struct ProcessMonitorTests {
 
     @Test
     func `the diagnostics pane lays out at every level`() async throws {
-        for anchor in [SettingsAnchor.diagnosticsLevel, .diagnosticsGuide, .diagnosticsReports, .diagnosticsCaps] {
-            let window = Self.window(around: DiagnosticsSettings(highlighted: anchor))
+        for anchor in [SettingsAnchor.diagnosticsLevel, .diagnosticsWineLog, .diagnosticsReports, .diagnosticsSave] {
+            let window = Self.window(around: DiagnosticsSettings(store: DiagnosticsStore(), highlighted: anchor))
             defer { window.close() }
             try await settle(window)
             #expect(window.contentView?.subviews.isEmpty == false)
