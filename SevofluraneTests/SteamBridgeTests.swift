@@ -7,6 +7,25 @@ import Testing
 /// bytes on the relay.
 struct SteamBridgeTests {
     @Test
+    func `the UI asset route serves installed controller glyphs for both Steam origins`() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let glyphs = root.appendingPathComponent("controller_base/images/api/knockout")
+        try FileManager.default.createDirectory(at: glyphs, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let svg = Data("<svg xmlns=\"http://www.w3.org/2000/svg\"/>".utf8)
+        let name = "shared_color_button_a.svg"
+        try svg.write(to: glyphs.appendingPathComponent(name))
+        let bridge = SteamBridge()
+        for prefix in ["", LoopbackAssets.pathPrefix] {
+            let request = HTTPRequest(method: "GET", target: prefix + "/steaminputglyphs/" + name, headers: [:], body: Data())
+            let response = await bridge.handleAssetRequest(request, steamRoot: root)
+            #expect(response.status == 200)
+            #expect(response.body == svg)
+            #expect(response.headers.contains { $0.0 == "Content-Type" && $0.1 == "image/svg+xml" })
+        }
+    }
+
+    @Test
     func `a dotted SteamClient member path is forwarded`() {
         #expect(SteamBridge.isSteamClientPath("SteamClient.Apps.RunGame"))
         #expect(SteamBridge.isSteamClientPath("SteamClient.Window.SetResizeGrip"))

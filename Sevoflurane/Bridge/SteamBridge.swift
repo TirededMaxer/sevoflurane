@@ -178,7 +178,9 @@ actor SteamBridge {
     }
 
     /// Every route of the UI port but the page itself and `/__eval`.
-    nonisolated func handleAssetRequest(_ request: HTTPRequest) async -> HTTPResponse {
+    nonisolated func handleAssetRequest(
+        _ request: HTTPRequest, steamRoot: URL = SteamBottle.steamRoot,
+    ) async -> HTTPResponse {
         // Static assets stay off the actor, which would serialize them
         // against CDP dispatch and the health probe.
         if request.method == "POST", request.path == "/__compat/batch" {
@@ -196,7 +198,23 @@ actor SteamBridge {
         if request.method == "GET", request.path.hasPrefix(Self.customImagesPrefix) {
             return Self.handleCustomImageRequest(request)
         }
-        if request.path.hasPrefix(LoopbackAssets.pathPrefix + "/") {
+        let loopback = request.path.hasPrefix(LoopbackAssets.pathPrefix + "/")
+        let path = loopback
+            ? LoopbackAssets.unprefixed(String(request.path.dropFirst(LoopbackAssets.pathPrefix.count)))
+            : request.path
+        let glyphPrefix = "/steaminputglyphs/"
+        if path.hasPrefix(glyphPrefix) {
+            guard request.method == "GET" || request.method == "HEAD" else {
+                return .error(405, "Method Not Allowed")
+            }
+            let name = String(path.dropFirst(glyphPrefix.count))
+            guard name.wholeMatch(of: /[A-Za-z0-9_-]+[.]svg/) != nil else {
+                return .error(404, "Not Found")
+            }
+            let glyphs = steamRoot.appendingPathComponent("controller_base/images/api/knockout")
+            return Self.serveFile(under: glyphs, path: name)
+        }
+        if loopback {
             return await handleLoopbackRequest(request)
         }
         guard request.method == "GET" else { return .error(405, "Method Not Allowed") }

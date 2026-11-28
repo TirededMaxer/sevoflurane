@@ -27,16 +27,7 @@ extension SteamBridge {
             }
             return await injectedIndex()
         }
-        let glyphPrefix = "/steaminputglyphs/"
-        if request.path.hasPrefix(glyphPrefix) {
-            let name = String(request.path.dropFirst(glyphPrefix.count))
-            guard name.range(of: #"^[a-zA-Z0-9_-]+[.]svg$"#, options: .regularExpression) != nil else {
-                return .error(404, "Not Found")
-            }
-            let glyphs = SteamBottle.steamRoot.appendingPathComponent("controller_base/images/api")
-            return Self.serveFile(under: glyphs.appendingPathComponent("knockout"), path: name)
-        }
-        return Self.serveFile(under: SteamBottle.steamui, path: request.path)
+        return .error(404, "Not Found")
     }
 
     /// The real SharedJSContext's query string, fetched live because

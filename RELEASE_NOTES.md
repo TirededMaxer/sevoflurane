@@ -1,4 +1,4 @@
-# Sevoflurane 1.16.0-fork.16（构建 72）
+# Sevoflurane 1.16.0-fork.17（构建 73）
 
 - 大屏幕模式从 Steam 安装目录读取控制器按键图标。
 - CrossOver 的 Steam 容器启用 SDL 手柄输入，并在启动时迁移旧的禁用设置。
