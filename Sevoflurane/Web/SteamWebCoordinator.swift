@@ -59,20 +59,6 @@ final class SteamWebCoordinator: NSObject {
 
 extension SteamWebCoordinator: WKUIDelegate {
     func webView(
-        _ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
-        initiatedByFrame _: WKFrameInfo,
-        completionHandler: @escaping @MainActor @Sendable ([URL]?) -> Void,
-    ) {
-        Task { [weak self] in
-            if let url = await self?.host?.window(for: webView)?.takePendingUpload() {
-                completionHandler([url])
-            } else {
-                SteamFilePicker.present(for: webView, parameters: parameters, completionHandler: completionHandler)
-            }
-        }
-    }
-
-    func webView(
         _: WKWebView,
         createWebViewWith configuration: WKWebViewConfiguration,
         for navigationAction: WKNavigationAction,
@@ -105,7 +91,8 @@ extension SteamWebCoordinator: WKUIDelegate {
         runOpenPanelWith parameters: WKOpenPanelParameters,
         initiatedByFrame _: WKFrameInfo,
     ) async -> [URL]? {
-        await WebFilePanel.choose(parameters, for: webView)
+        if let url = await host?.window(for: webView)?.takePendingUpload() { return [url] }
+        return await WebFilePanel.choose(parameters, for: webView)
     }
 
     /// WebKit's source for `window.screenX/screenY/outer*`. Without this

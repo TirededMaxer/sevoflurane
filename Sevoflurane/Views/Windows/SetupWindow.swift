@@ -53,7 +53,12 @@ final class SetupWindow {
             }
         }
         self.window = window
-        isUnfinished = true
+        self.store = store
+        heightFollower = Task(name: "Follow the assistant's height") { [weak self] in
+            for await height in Observations({ layout.windowHeight }) {
+                self?.resize(toHeight: height)
+            }
+        }
         WindowPlacement.restoreOrCenter(window, key: "Sevo.Native.Setup")
         show()
     }

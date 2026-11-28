@@ -416,9 +416,8 @@ extension BrowserViewChild: WKUIDelegate {
     func webView(
         _ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
         initiatedByFrame _: WKFrameInfo,
-        completionHandler: @escaping @MainActor @Sendable ([URL]?) -> Void,
-    ) {
-        SteamFilePicker.present(for: webView, parameters: parameters, completionHandler: completionHandler)
+    ) async -> [URL]? {
+        await WebFilePanel.choose(parameters, for: webView)
     }
 
     func webView(_: WKWebView, runJavaScriptAlertPanelWithMessage message: String,

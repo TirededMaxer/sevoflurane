@@ -476,6 +476,16 @@ final class SteamWindow: NSObject {
     /// ``SteamWebHost/releaseWindowHold()`` replays it.
     private(set) var showWasDeferredByHold = false
 
+    /// Until when Steam's own show and focus calls leave another app in
+    /// front: set for a window that came back after its client restarted
+    /// while the user was elsewhere, since the booting page asks for focus.
+    var staysBehindUntil: ContinuousClock.Instant?
+
+    private var staysBehind: Bool {
+        guard let staysBehindUntil, !NSApp.isActive else { return false }
+        return ContinuousClock.now < staysBehindUntil
+    }
+
     func show(
         activating: Bool,
         placeOnDesktop: @escaping @MainActor (NSWindow) async -> Bool = DesktopSpacePlacement.place,
@@ -555,7 +565,7 @@ final class SteamWindow: NSObject {
             window.ignoresMouseEvents = false
         }
         // A hover opening must not blur the friends window that owns its target.
-        guard activating, role != .hover else {
+        guard activating, role != .hover, !staysBehind else {
             window.orderFront(nil)
             attachDialogToDesktop()
             enterInitialFullScreenIfRequested(window)
