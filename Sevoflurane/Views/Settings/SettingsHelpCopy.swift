@@ -70,46 +70,6 @@ extension SettingHelp {
         ],
     )
 
-    static let shareRuns = SettingHelp(
-        title: "Share run statistics",
-        summary: "After a game closes, its frame rate, resolution, engine, and settings go to the public "
-            + "Sevoflurane game database with your Mac’s model and chip.",
-        entries: [
-            .init(name: "Privacy", text: "Nothing names you, your Mac, or your account."),
-        ],
-    )
-
-    static let usageCount = SettingHelp(
-        title: "Count this Mac",
-        summary: "Counts how many people use Sevoflurane. On each day you use it, one anonymous "
-            + "check-in is sent.",
-        entries: [
-            .init(
-                name: "What a check-in holds",
-                text: "Sevoflurane’s version and build; the macOS version; whether the Mac is Apple "
-                    + "silicon or Intel, its chip family, and its memory size rounded to a common one; "
-                    + "your first language; the date; and how many of the last 7 days you used it.",
-            ),
-            .init(
-                name: "What ties them together",
-                text: "An install number made on this Mac for this purpose alone, a running count of "
-                    + "its messages, and a signature from a key that never leaves this Mac.",
-            ),
-            .init(
-                name: "What it leaves out",
-                text: "Which games or programs you run. Nothing in it names you or your account.",
-            ),
-            .init(
-                name: "Crash reports",
-                text: "Adds a report when Sevoflurane itself crashes, with your name, your Mac’s name, "
-                    + "and folder paths removed. A game’s crash is sent only from the crash prompt.",
-            ),
-            .init(name: "Off", text: "Deletes everything this Mac sent."),
-        ],
-    )
-
-    // MARK: - Graphics
-
     static let reportedGPU = SettingHelp(
         title: "GPU reported to games",
         summary: "Some games check the graphics card’s name or driver before they start, and refuse "

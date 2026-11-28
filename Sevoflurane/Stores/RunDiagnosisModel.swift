@@ -10,7 +10,7 @@ final class RunDiagnosisModel {
     enum Face: Equatable {
         /// What happened, with the first finding's action.
         case findings
-        /// Whether to send the report.
+        /// The local run report.
         case report
     }
 
@@ -61,7 +61,7 @@ final class RunDiagnosisModel {
         self.dependencies = dependencies
         self.ledger = ledger
         self.open = open
-        face = findings[0].action == .sendReport ? .report : .findings
+        face = findings[0].action == .viewReport ? .report : .findings
     }
 
     // MARK: - What the panel shows
@@ -78,7 +78,7 @@ final class RunDiagnosisModel {
     /// A run whose first finding only offers the report opens on it, and its
     /// "Never ask again" is the crash report's.
     var opensOnReport: Bool {
-        headline.action == .sendReport
+        headline.action == .viewReport
     }
 
     /// Whether any finding here can be muted for this game.
@@ -104,7 +104,7 @@ final class RunDiagnosisModel {
             EventLog.enqueue(.client, "run finding \(finding.cause.rawValue) — \(record.appid): opened \(guide)")
             open(guide, record)
             done(with: finding)
-        case .sendReport:
+        case .viewReport:
             face = .report
         case nil:
             done(with: finding)

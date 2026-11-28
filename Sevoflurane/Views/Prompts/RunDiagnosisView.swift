@@ -3,7 +3,7 @@ import SwiftUI
 
 /// What happened to one run: the first finding's sentence and evidence, the
 /// other findings as rows, then either the first finding's action or the
-/// question of sending the report.
+/// local run report.
 struct RunDiagnosisView: View {
     @Bindable var model: RunDiagnosisModel
 
@@ -159,7 +159,7 @@ private extension RunDiagnosis.Action {
     var changesTheGame: Bool {
         switch self {
         case .apply, .install: true
-        case .open, .sendReport: false
+        case .open, .viewReport: false
         }
     }
 }

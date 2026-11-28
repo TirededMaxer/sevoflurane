@@ -74,13 +74,13 @@ nonisolated enum RunDiagnosis {
         /// Installs a ``BottleDependencies`` package and gives the game its copy of `dll`.
         case install(dependency: String, dll: String, label: String)
         case open(Guide, label: String)
-        case sendReport
+        case viewReport
 
         /// The button's title; the report's is the panel's own.
         var label: String? {
             switch self {
             case let .apply(_, label, _), let .install(_, _, label), let .open(_, label): label
-            case .sendReport: nil
+            case .viewReport: nil
             }
         }
     }
@@ -130,7 +130,7 @@ nonisolated enum RunDiagnosis {
     ) -> [Finding] {
         findings.filter { finding in
             guard !silent.contains(finding.cause), !quiet.contains(finding.cause) else { return false }
-            return finding.action != .sendReport || asksAfterBadEnding
+            return finding.action != .viewReport || asksAfterBadEnding
         }
     }
 
@@ -190,7 +190,7 @@ nonisolated enum RunDiagnosis {
             what = String(localized: "An unhandled exception")
         }
         if let lasted = lasted(record) { what = String(localized: "\(what), \(lasted) in.") } else { what += "." }
-        return make(.crashed, record, evidence: what, action: .sendReport) {
+        return make(.crashed, record, evidence: what, action: .viewReport) {
             String(localized: "\($0.leading) stopped unexpectedly.")
         }
     }
@@ -203,7 +203,7 @@ nonisolated enum RunDiagnosis {
         case let (lasted?, _?): String(localized: "Exit status \(status) after \(lasted).")
         case (nil, _): String(localized: "Exit status \(status).")
         }
-        return make(.quitWhileStarting, record, evidence: evidence, action: .sendReport) {
+        return make(.quitWhileStarting, record, evidence: evidence, action: .viewReport) {
             String(localized: "\($0.leading) quit with an error while starting.")
         }
     }
@@ -213,7 +213,7 @@ nonisolated enum RunDiagnosis {
         let evidence = record.stalls?.last.map {
             String(localized: "Its last stall lasted \(Int($0.duration.rounded())) s and nothing got it moving.")
         } ?? String(localized: "Nothing got it moving again.")
-        return make(.stalled, record, evidence: evidence, action: .sendReport) {
+        return make(.stalled, record, evidence: evidence, action: .viewReport) {
             String(localized: "\($0.leading) froze, and Sevoflurane ended it.")
         }
     }
@@ -223,12 +223,12 @@ nonisolated enum RunDiagnosis {
         return make(
             .notAnswering, record,
             evidence: String(localized: "Its window took no clicks, keys or its close button."),
-            action: .sendReport,
+            action: .viewReport,
         ) { String(localized: "\($0.leading) stopped answering, and you ended it.") }
     }
 
     private static func unexplained(_ record: RunRecord) -> Finding {
-        make(.unexplained, record, evidence: record.displayOutcome, action: .sendReport) {
+        make(.unexplained, record, evidence: record.displayOutcome, action: .viewReport) {
             String(localized: "Nothing in this run of \($0.within) points at a problem.")
         }
     }
@@ -251,7 +251,7 @@ nonisolated enum RunDiagnosis {
             return make(
                 .missingLibrary, record,
                 evidence: String(localized: "No package Sevoflurane installs carries \(dll)."),
-                action: .sendReport, say,
+                action: .viewReport, say,
             )
         }
         // The evidence names the package, so the button carries the verb and the download's size.
@@ -387,13 +387,13 @@ nonisolated enum RunDiagnosis {
             return make(
                 cause, record,
                 evidence: String(localized: "Unity quit with status 1. Its Player.log, in the report, says why."),
-                action: .sendReport,
+                action: .viewReport,
             ) { String(localized: "\($0.leading) failed while starting and never drew a window.") }
         case .unrealException:
             return make(
                 cause, record,
                 evidence: String(localized: "Unreal quit with status 3 and wrote a callstack, which the report carries."),
-                action: .sendReport,
+                action: .viewReport,
             ) { String(localized: "\($0.leading) crashed in the game\u{2019}s own code.") }
         default:
             return make(

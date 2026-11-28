@@ -217,17 +217,15 @@
                     SettingsHelpPopover(help: SettingCopy.renderers(Renderer.allCases))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 },
-                GalleryPane("help-usage", fixedHeight: 520, isWholePane: false) {
-                    SettingsHelpPopover(help: .usageCount)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                },
                 GalleryPane("help-archive", fixedHeight: 520, isWholePane: false) {
                     SettingsHelpPopover(help: .diagnosticsArchive)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 },
                 GalleryPane("help-windows", fixedHeight: 620, isWholePane: false) {
-                    SettingsHelpPopover(help: SettingCopy.windows.help ?? .usageCount)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    if let help = SettingCopy.windows.help {
+                        SettingsHelpPopover(help: help)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    }
                 },
             ]
         }
@@ -363,7 +361,7 @@
         }
     }
 
-    /// The panes for one job each: HoYoverse, Recovery, Games, Diagnostics,
+    /// The panes for one job each: Recovery, Games, Diagnostics,
     /// the report window and About.
     private struct ToolTiles: View {
         var body: some View {

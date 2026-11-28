@@ -55,7 +55,7 @@ struct RunDiagnosisTests {
     func `nothing known still yields a finding that offers the report`() {
         let findings = RunDiagnosis.findings(for: Self.record())
         #expect(findings.map(\.cause) == [.unexplained])
-        #expect(findings.first?.action == .sendReport)
+        #expect(findings.first?.action == .viewReport)
         #expect(findings.first?.sentence == "Nothing in this run of Totally Accurate Battle Simulator points at a problem.")
         #expect(findings.first?.evidence.contains("exited normally") == true)
         for kind in [RunRecord.Exit.Kind.crashAtExit, .stopped, .stoppedByTool, .steamTerminate, .appQuit, .unknown] {
@@ -73,7 +73,7 @@ struct RunDiagnosisTests {
         #expect(finding.sentence == "Totally Accurate Battle Simulator stopped unexpectedly.")
         #expect(finding.brief == "It stopped unexpectedly.")
         #expect(finding.evidence == "Access violation (0xc0000005) in UnityPlayer.dll, 61 s in.")
-        #expect(finding.action == .sendReport)
+        #expect(finding.action == .viewReport)
         let bare = try #require(RunDiagnosis.finding(.crashed, for: Self.record(exit: Self.crash, lasting: 754)))
         #expect(bare.evidence == "Exit status 3, 13 min in.")
         #expect(RunDiagnosis.finding(.crashed, for: Self.record()) == nil)
@@ -109,7 +109,7 @@ struct RunDiagnosisTests {
         #expect(Self.causes(killed) == [.stalled])
 
         let ended = Self.record(exit: RunRecord.Exit(kind: .endedNotResponding, code: nil))
-        #expect(RunDiagnosis.finding(.notAnswering, for: ended)?.action == .sendReport)
+        #expect(RunDiagnosis.finding(.notAnswering, for: ended)?.action == .viewReport)
         #expect(Self.causes(ended) == [.notAnswering])
     }
 
@@ -144,7 +144,7 @@ struct RunDiagnosisTests {
 
         let unknown = Self.record(exit: Self.crash, lasting: 2) { $0.missingDLL = "steam_api64.dll" }
         let reported = try #require(RunDiagnosis.finding(.missingLibrary, for: unknown))
-        #expect(reported.action == .sendReport)
+        #expect(reported.action == .viewReport)
         #expect(reported.evidence == "No package Sevoflurane installs carries steam_api64.dll.")
     }
 
@@ -300,7 +300,7 @@ struct RunDiagnosisTests {
         for panel in RunDiagnosisFixtures.causes {
             guard let finding = panel.findings.first else { continue }
             let muted = Preferences.quietAppsKey(for: finding.cause) != nil
-            #expect(muted == (finding.action != .sendReport), "\(finding.cause.rawValue)")
+            #expect(muted == (finding.action != .viewReport), "\(finding.cause.rawValue)")
         }
         let keys = RunDiagnosis.Cause.allCases.compactMap(Preferences.quietAppsKey)
         #expect(Set(keys).count == keys.count)
