@@ -199,7 +199,7 @@ enum SteamCompatBadge {
               var fps = typeof c.medianFPS === "number" ? ", " + Math.round(c.medianFPS) + " fps median" : "";
               /* The runs the verdict is taken over: a run a tool stopped is left out. */
               var judged = Math.max(Number(c.runs) - Number(c.leftOut || 0), 0);
-              rows.push(row(null, "<b>Sevoflurane players:</b> " + esc(verdict) + " (" + judged.toLocaleString() + (judged === 1 ? " run on " : " runs on ") + (c.installs === 1 ? "1 Mac" : Number(c.installs).toLocaleString() + " Macs") + esc(fps) + ")", link(c.pageURL, "Game database")));
+              rows.push(row(null, "<b>Sevoflurane players:</b> " + esc(verdict) + " (" + judged.toLocaleString() + (judged === 1 ? " run on " : " runs on ") + (c.installs === 1 ? "1 Mac" : Number(c.installs).toLocaleString() + " Macs") + esc(fps) + ")"));
             }
             if (record.wiki) {
               var tiers = [];

@@ -50,7 +50,7 @@ struct GameDLLOverridesSection: View {
             KeyValueEditor(
                 entries: (store.values.dllOverrides ?? [:])
                     .sorted { $0.key < $1.key }
-                    .map { KeyValueEditor.Entry(key: $0.key, value: $0.value) },
+                    .map { KeyValueEditor.Entry(key: $0.key, value: DLLOverrideEditing.selection(for: $0.value, inBottle: false)) },
                 values: .choices(DLLOverrideEditing.gameOrders, initial: "n,b"),
                 keyPrompt: DLLOverrideEditing.prompt,
                 completions: libraries,
@@ -75,8 +75,10 @@ struct BottleDLLOverridesSection: View {
             footer: "For every program in this bottle; Wine configuration shows the same values.", reach: .nextLaunch,
         ) {
             KeyValueEditor(
-                entries: compatibility.overrides.map { KeyValueEditor.Entry(key: $0.dll, value: $0.mode) },
-                values: .choices(DLLOverrideEditing.bottleOrders, initial: BottleDependencies.overrideModes[0]),
+                entries: compatibility.overrides.map {
+                    KeyValueEditor.Entry(key: $0.dll, value: DLLOverrideEditing.selection(for: $0.mode, inBottle: true))
+                },
+                values: .choices(DLLOverrideEditing.bottleOrders, initial: "native,builtin"),
                 keyPrompt: DLLOverrideEditing.prompt,
                 completions: libraries,
                 rules: DLLOverrideEditing.rules,

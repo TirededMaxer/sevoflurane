@@ -1,6 +1,1067 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "A fresh Steam with no games installed." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一个全新的 Steam，尚未安装任何游戏。"
+          }
+        }
+      }
+    },
+    "A game or a download that is running in it stops when Steam closes." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Steam 关闭时，其中正在运行的游戏或下载也会停止。"
+          }
+        }
+      }
+    },
+    "A part of Sevoflurane that starts Steam is not running." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sevoflurane 中负责启动 Steam 的部分没有运行。"
+          }
+        }
+      }
+    },
+    "An administrator of this Mac can install it. Then try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台 Mac 的管理员可以安装它，之后请重试。"
+          }
+        }
+      }
+    },
+    "Back" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返回"
+          }
+        }
+      }
+    },
+    "Sevoflurane’s own engine. Every feature, free." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sevoflurane 自己的引擎。全部功能可用，免费。"
+          }
+        }
+      }
+    },
+    "Check the connection, then try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请检查网络连接，然后重试。"
+          }
+        }
+      }
+    },
+    "Choose the dormison-r<N>.tar.xz you downloaded, or an engine folder you built. Sevoflurane checks the .sig beside a tarball against the engine key." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择你下载的 dormison-r<N>.tar.xz，或你自行构建的引擎文件夹。Sevoflurane 会用引擎密钥校验压缩包旁边的 .sig 文件。"
+          }
+        }
+      }
+    },
+    "Close Steam" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭 Steam"
+          }
+        }
+      }
+    },
+    "Closing Steam" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭 Steam"
+          }
+        }
+      }
+    },
+    "Closing Steam…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在关闭 Steam…"
+          }
+        }
+      }
+    },
+    "Continue Setup" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "继续设置"
+          }
+        }
+      }
+    },
+    "The part that runs Windows games on this Mac." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在这台 Mac 上运行 Windows 游戏的部分。"
+          }
+        }
+      }
+    },
+    "Downloaded it on another Mac? Choose the File…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在另一台 Mac 上下载？选取文件…"
+          }
+        }
+      }
+    },
+    "Downloading D3DMetal %@, nothing to click" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在下载 D3DMetal %@，无需点击任何内容"
+          }
+        }
+      }
+    },
+    "Downloading Steam…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在下载 Steam…"
+          }
+        }
+      }
+    },
+    "Downloading Windows support…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在下载 Windows 支持…"
+          }
+        }
+      }
+    },
+    "downloading, %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在下载，%@"
+          }
+        }
+      }
+    },
+    "Fix It" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "修复"
+          }
+        }
+      }
+    },
+    "Fonts and extras" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字体与附加组件"
+          }
+        }
+      }
+    },
+    "Fonts and extras could not be installed." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法安装字体与附加组件。"
+          }
+        }
+      }
+    },
+    "Free. Setup downloads Steam and what it needs to run on a Mac." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "免费。设置过程会下载 Steam 以及它在 Mac 上运行所需的一切。"
+          }
+        }
+      }
+    },
+    "Game Porting Toolkit" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Game Porting Toolkit"
+          }
+        }
+      }
+    },
+    "Hide details" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏详细信息"
+          }
+        }
+      }
+    },
+    "in CrossOver" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "位于 CrossOver"
+          }
+        }
+      }
+    },
+    "in Sevoflurane" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "位于 Sevoflurane"
+          }
+        }
+      }
+    },
+    "installed" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已安装"
+          }
+        }
+      }
+    },
+    "installing" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在安装"
+          }
+        }
+      }
+    },
+    "Installing fonts and extras…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在安装字体与附加组件…"
+          }
+        }
+      }
+    },
+    "It is still restarting. Try again in a moment." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它仍在重新启动。请稍后重试。"
+          }
+        }
+      }
+    },
+    "It opens when setup closes." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置关闭后它就会打开。"
+          }
+        }
+      }
+    },
+    "Its first start can take a minute." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "首次启动可能需要一分钟。"
+          }
+        }
+      }
+    },
+    "last played %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次游玩于 %@"
+          }
+        }
+      }
+    },
+    "Newer games (DirectX 12)" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "较新的游戏（DirectX 12）"
+          }
+        }
+      }
+    },
+    "No games installed" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未安装游戏"
+          }
+        }
+      }
+    },
+    "One question before it opens." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开之前还有一个问题。"
+          }
+        }
+      }
+    },
+    "Open Sevoflurane at login" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录时打开 Sevoflurane"
+          }
+        }
+      }
+    },
+    "Quit" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出"
+          }
+        }
+      }
+    },
+    "Quit Sevoflurane. Setup takes up where it stopped when it opens again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出 Sevoflurane。再次打开时，设置会从停下的地方继续。"
+          }
+        }
+      }
+    },
+    "Reveal in Finder" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在访达中显示"
+          }
+        }
+      }
+    },
+    "Saved it somewhere else?" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存到了别的位置？"
+          }
+        }
+      }
+    },
+    "Send the file on Discord or in a GitHub issue." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请通过 Discord 或 GitHub issue 发送该文件。"
+          }
+        }
+      }
+    },
+    "Set Up Steam" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置 Steam"
+          }
+        }
+      }
+    },
+    "Setup has a question left." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置还剩一个问题。"
+          }
+        }
+      }
+    },
+    "Setup has to close it to go on." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置需要先将其关闭才能继续。"
+          }
+        }
+      }
+    },
+    "Setup is not finished" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置尚未完成"
+          }
+        }
+      }
+    },
+    "Setup stopped" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置已停止"
+          }
+        }
+      }
+    },
+    "Setup stopped." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置已停止。"
+          }
+        }
+      }
+    },
+    "Show details" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示详细信息"
+          }
+        }
+      }
+    },
+    "Sign In to Apple" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录 Apple"
+          }
+        }
+      }
+    },
+    "Sign in to see your games." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录即可看到你的游戏。"
+          }
+        }
+      }
+    },
+    "Start Steam Again" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新启动 Steam"
+          }
+        }
+      }
+    },
+    "Steam cannot start yet" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Steam 暂时无法启动"
+          }
+        }
+      }
+    },
+    "Steam closed right after starting." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Steam 刚启动就关闭了。"
+          }
+        }
+      }
+    },
+    "Steam could not be downloaded." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法下载 Steam。"
+          }
+        }
+      }
+    },
+    "Steam did not start" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Steam 未能启动"
+          }
+        }
+      }
+    },
+    "Steam for Windows and its games, on your Mac" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windows 版 Steam 及其游戏，就在你的 Mac 上"
+          }
+        }
+      }
+    },
+    "Steam is installed" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Steam 已安装"
+          }
+        }
+      }
+    },
+    "Steam is running" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Steam 正在运行"
+          }
+        }
+      }
+    },
+    "Steam is starting" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Steam 正在启动"
+          }
+        }
+      }
+    },
+    "Steam is still running and did not close." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Steam 仍在运行，未能关闭。"
+          }
+        }
+      }
+    },
+    "Steam opens from its last screen." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Steam 会从设置的最后一屏打开。"
+          }
+        }
+      }
+    },
+    "Stopping Steam…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在停止 Steam…"
+          }
+        }
+      }
+    },
+    "The download has nowhere to install to." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载的内容没有可安装的位置。"
+          }
+        }
+      }
+    },
+    "The optional ones add %lld MB." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可选的软件包共增加 %lld MB。"
+          }
+        }
+      }
+    },
+    "This Mac has %lld. Pick the one with your games." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台 Mac 上有 %lld 个。请选择装有你的游戏的那一个。"
+          }
+        }
+      }
+    },
+    "Try Again runs it from the start." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“重试”会从头运行它。"
+          }
+        }
+      }
+    },
+    "Try again. If it keeps happening, restart your Mac." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请再试一次。如果问题反复出现，请重新启动 Mac。"
+          }
+        }
+      }
+    },
+    "Two versions. Some games need the newer one." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共两个版本。部分游戏需要较新的那个。"
+          }
+        }
+      }
+    },
+    "Uses your CrossOver license. Fewer features." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用你的 CrossOver 许可证。功能较少。"
+          }
+        }
+      }
+    },
+    "Uses your CrossOver trial. Fewer features." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用你的 CrossOver 试用期。功能较少。"
+          }
+        }
+      }
+    },
+    "Waiting" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待中"
+          }
+        }
+      }
+    },
+    "Waiting for the download in your Downloads folder." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待下载内容出现在你的“下载”文件夹中。"
+          }
+        }
+      }
+    },
+    "Which Steam?" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用哪个 Steam？"
+          }
+        }
+      }
+    },
+    "Windows support" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windows 支持"
+          }
+        }
+      }
+    },
+    "Windows support could not be downloaded." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法下载 Windows 支持。"
+          }
+        }
+      }
+    },
+    "Working…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "进行中…"
+          }
+        }
+      }
+    },
+    "You can close this window. Setup continues in the menu bar." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可以关闭此窗口。设置会在菜单栏中继续。"
+          }
+        }
+      }
+    },
+    "You can switch later in Settings." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "之后可以在设置中切换。"
+          }
+        }
+      }
+    },
+    "You sign in to Steam at the end." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最后由你登录 Steam。"
+          }
+        }
+      }
+    },
+    "Your games are in its library." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的游戏就在它的库中。"
+          }
+        }
+      }
+    },
+    "—" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "—"
+          }
+        }
+      }
+    },
+    "·" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "·"
+          }
+        }
+      }
+    },
+    "@kageroumado" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@kageroumado"
+          }
+        }
+      }
+    },
+    "%@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@"
+          }
+        }
+      }
+    },
+    "%@ belongs to another program, so Sevoflurane leaves it in place." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 属于另一个程序，Sevoflurane 会将其保留原样。"
+          }
+        }
+      }
+    },
+    "%@ in %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@，位于 %2$@"
+          }
+        }
+      }
+    },
+    "Downloading the Steam installer…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在下载 Steam 安装程序…"
+          }
+        }
+      }
+    },
+    "downloading VC++ (%@)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在下载 VC++（%@）"
+          }
+        }
+      }
+    },
+    "Environment" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "环境变量"
+          }
+        }
+      }
+    },
+    "Experimental" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "实验性"
+          }
+        }
+      }
+    },
+    "Force Quit Steam?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "强制退出 Steam？"
+          }
+        }
+      }
+    },
+    "Force-Quit Everything" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "强制退出所有程序"
+          }
+        }
+      }
+    },
+    "Force-Quit Steam" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "强制退出 Steam"
+          }
+        }
+      }
+    },
+    "No games installed yet." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未安装游戏。"
+          }
+        }
+      }
+    },
+    "No games yet" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无游戏"
+          }
+        }
+      }
+    },
+    "Other Sevoflurane data" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他 Sevoflurane 数据"
+          }
+        }
+      }
+    },
+    "Over a setting" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "覆盖设置"
+          }
+        }
+      }
+    },
+    "Put a library on a drive formatted as APFS or Mac OS Extended. exFAT and FAT drives have no file permissions or links, which Wine and some games rely on." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请将游戏库放在 APFS 或 Mac OS 扩展格式的磁盘上。exFAT 和 FAT 磁盘不支持 Wine 和部分游戏所需的文件权限及链接。"
+          }
+        }
+      }
+    },
+    "Quit Sevoflurane" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出 Sevoflurane"
+          }
+        }
+      }
+    },
+    "Something else" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他问题"
+          }
+        }
+      }
+    },
+    "Source Han Sans, all four regions." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "思源黑体，包含全部四个地区版本。"
+          }
+        }
+      }
+    },
+    "View › Show Frame Rate (⌥⌘F) switches it while a game runs." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "游戏运行时，可从“显示 › 显示帧率”（⌥⌘F）切换。"
+          }
+        }
+      }
+    },
+    "Welcome to Sevoflurane" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "欢迎使用 Sevoflurane"
+          }
+        }
+      }
+    },
+    "CuNNy’s NVL weights, a small neural upscaler for visual novels and art." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CuNNy 的 NVL 权重，一个适用于视觉小说和插画的小型神经网络放大器。"
+          }
+        }
+      }
+    },
     "%@ needs a Windows kernel driver, which cannot run on a Mac." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16991,46 +18052,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "撤销会恢复游戏之前的设置。"
-          }
-        }
-      }
-    },
-    "Game database": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "游戏数据库"
-          }
-        }
-      }
-    },
-    "Open the game database": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "打开游戏数据库"
-          }
-        }
-      }
-    },
-    "See how games run on other Macs, in the game database": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在游戏数据库中查看游戏在其他 Mac 上的运行情况"
-          }
-        }
-      }
-    },
-    "How games run on other Macs, from shared runs.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "根据共享的运行记录，了解游戏在其他 Mac 上的运行情况。"
           }
         }
       }

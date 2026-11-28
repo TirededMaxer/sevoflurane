@@ -8,6 +8,19 @@ import Testing
 @MainActor
 struct SettingsKitTests {
     @Test
+    func `Wine DLL load order spellings select the matching localized choice`() {
+        for stored in ["native, builtin", "Native,Builtin", "n, b", "native,b"] {
+            #expect(DLLOverrideEditing.selection(for: stored, inBottle: true) == "native,builtin")
+            #expect(DLLOverrideEditing.selection(for: stored, inBottle: false) == "n,b")
+        }
+        #expect(DLLOverrideEditing.selection(for: "builtin, native", inBottle: true) == "builtin,native")
+        #expect(DLLOverrideEditing.selection(for: "", inBottle: true) == "disabled")
+        #expect(DLLOverrideEditing.selection(for: "disabled", inBottle: false) == "")
+        #expect(DLLOverrideEditing.selection(for: "custom", inBottle: true) == "custom")
+        #expect(DLLOverrideEditing.bottleOrders.contains { $0.value == "builtin,native" })
+    }
+
+    @Test
     func `every anchor resolves to the pane its name starts with`() {
         for anchor in SettingsAnchor.allCases {
             let pane = anchor.category

@@ -387,9 +387,6 @@ nonisolated enum BottleDependencies {
         var id: String { dll }
     }
 
-    /// The load-order modes Wine accepts.
-    static let overrideModes = ["native,builtin", "native", "builtin", "disabled"]
-
     /// The bottle's global overrides from `user.reg`, which lags wineserver's
     /// registry by a few seconds after a write.
     static func overrides() -> [Override] {

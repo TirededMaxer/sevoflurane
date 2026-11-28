@@ -26,23 +26,32 @@ enum BuiltinLibraries {
 /// A DLL override table as ``KeyValueEditor`` edits it, for a bottle and for
 /// a game: the same words over each level's own spelling of a load order.
 enum DLLOverrideEditing {
-    /// A game's load orders as the registry spells them, so the editor and
-    /// `sevo app config <id> dll` name the same values.
-    static let gameOrders = [
-        SettingChoice(value: "n,b", label: "Native, then built-in"),
-        SettingChoice(value: "b,n", label: "Built-in, then native"),
-        SettingChoice(value: "n", label: "Native only"),
-        SettingChoice(value: "b", label: "Built-in only"),
-        SettingChoice(value: "", label: "Disabled"),
+    private static let orders = [
+        (game: "n,b", bottle: "native,builtin", label: "Native, then built-in"),
+        (game: "b,n", bottle: "builtin,native", label: "Built-in, then native"),
+        (game: "n", bottle: "native", label: "Native only"),
+        (game: "b", bottle: "builtin", label: "Built-in only"),
+        (game: "", bottle: "disabled", label: "Disabled"),
     ]
 
-    /// The bottle's, spelled the way ``BottleDependencies/overrideModes`` are.
-    static let bottleOrders = [
-        SettingChoice(value: "native,builtin", label: "Native, then built-in"),
-        SettingChoice(value: "native", label: "Native only"),
-        SettingChoice(value: "builtin", label: "Built-in only"),
-        SettingChoice(value: "disabled", label: "Disabled"),
-    ]
+    static let gameOrders = orders.map { SettingChoice(value: $0.game, label: $0.label) }
+    static let bottleOrders = orders.map { SettingChoice(value: $0.bottle, label: $0.label) }
+
+    /// Wine accepts abbreviated tokens and spaces around commas. Compare their
+    /// meaning for the picker, while preserving unrecognized registry values.
+    static func selection(for stored: String, inBottle: Bool) -> String {
+        let tokens = stored.lowercased().components(separatedBy: ",").map {
+            let token = $0.trimmingCharacters(in: .whitespacesAndNewlines)
+            switch token {
+            case "native": return "n"
+            case "builtin": return "b"
+            default: return token
+            }
+        }
+        let order = tokens == ["disabled"] ? "" : tokens.joined(separator: ",")
+        guard let match = orders.first(where: { $0.game == order }) else { return stored }
+        return inBottle ? match.bottle : match.game
+    }
 
     static let rules = KeyValueEditor.Rules(
         normalize: { BuiltinLibraries.normalized($0) },

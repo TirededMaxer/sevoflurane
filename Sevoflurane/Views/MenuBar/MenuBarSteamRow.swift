@@ -9,8 +9,7 @@ private enum ZoneMetrics {
     static let controlHeight: CGFloat = 30
 }
 
-/// Open Steam, then the friends list, the game database, Discord and status
-/// as icons that show their word on hover.
+/// Opens Steam and friends, with the client status beside them.
 struct SteamRow: View {
     let host: SteamWebHost
     let supervisor: ClientSupervisor
@@ -20,8 +19,6 @@ struct SteamRow: View {
             HStack(spacing: Theme.Space.xs) {
                 OpenSteamButton(host: host, supervisor: supervisor)
                 FriendsButton(host: host)
-                GameDatabaseButton()
-                DiscordButton()
                 StatusChip(host: host, supervisor: supervisor)
             }
         }
@@ -30,45 +27,18 @@ struct SteamRow: View {
 
 /// A glass capsule holding a symbol, with its word while hovered.
 private struct HoverLabel: View {
-    /// An SF Symbol by name, or an asset drawn as a template at symbol size.
-    enum Glyph {
-        case symbol(String)
-        case asset(String)
-    }
-
-    let glyph: Glyph
+    let symbol: String
     let word: LocalizedStringResource
     /// Shown whatever the hover: a count that is news.
     var badge: String?
     let isHovered: Bool
 
-    init(symbol: String, word: LocalizedStringResource, badge: String? = nil, isHovered: Bool) {
-        self.init(glyph: .symbol(symbol), word: word, badge: badge, isHovered: isHovered)
-    }
-
-    init(glyph: Glyph, word: LocalizedStringResource, badge: String? = nil, isHovered: Bool) {
-        self.glyph = glyph
-        self.word = word
-        self.badge = badge
-        self.isHovered = isHovered
-    }
-
     var body: some View {
         HStack(spacing: 5) {
-            switch glyph {
-            case let .symbol(symbol):
-                Image(systemName: symbol)
-                    .font(.system(size: 12))
-                    .contentTransition(.symbolEffect(.replace))
-                    .accessibilityHidden(true)
-            case let .asset(name):
-                Image(name)
-                    .renderingMode(.template)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 13, height: 13)
-                    .accessibilityHidden(true)
-            }
+            Image(systemName: symbol)
+                .font(.system(size: 12))
+                .contentTransition(.symbolEffect(.replace))
+                .accessibilityHidden(true)
             if isHovered {
                 Text(word)
                     .font(.system(size: 11))
@@ -164,48 +134,6 @@ private struct FriendsButton: View {
         .keyboardShortcut("f")
         .accessibilityLabel(MenuBarView.friendsLabel(unreadChats: unreadChats))
         .help(MenuBarView.friendsLabel(unreadChats: unreadChats))
-    }
-}
-
-/// The community game database's website, in the browser.
-private struct GameDatabaseButton: View {
-    @State private var isHovered = false
-
-    var body: some View {
-        Button { NSWorkspace.shared.open(GameDatabase.pageURL) } label: {
-            HoverLabel(symbol: "checklist", word: "Game database", isHovered: isHovered)
-                .foregroundStyle(.secondary)
-                .contentShape(Capsule())
-                .glassEffect(.regular.interactive(), in: Capsule())
-        }
-        .buttonStyle(PressableStyle())
-        .onHover { hovering in
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { isHovered = hovering }
-        }
-        .accessibilityLabel(String(localized: "Open the game database"))
-        .help("See how games run on other Macs, in the game database")
-    }
-}
-
-/// The app's Discord server. The mark is the Simple Icons tracing (CC0),
-/// drawn as a template.
-private struct DiscordButton: View {
-    static let inviteURL = URL(string: "https://discord.gg/BJYJvZGqHX")!
-    @State private var isHovered = false
-
-    var body: some View {
-        Button { NSWorkspace.shared.open(Self.inviteURL) } label: {
-            HoverLabel(glyph: .asset("DiscordMark"), word: "Discord", isHovered: isHovered)
-                .foregroundStyle(.secondary)
-                .contentShape(Capsule())
-                .glassEffect(.regular.interactive(), in: Capsule())
-        }
-        .buttonStyle(PressableStyle())
-        .onHover { hovering in
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { isHovered = hovering }
-        }
-        .accessibilityLabel(String(localized: "Join the Sevoflurane Discord"))
-        .help("Join the Sevoflurane Discord server")
     }
 }
 

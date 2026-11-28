@@ -20,7 +20,6 @@ struct GeneralSettings: View {
             GeneralSteamPagesSection(steam: steam, highlighted: highlighted)
             GeneralCustomStyleSection(steam: steam, highlighted: highlighted)
             StreamerModeSection(steam: steam, highlighted: highlighted)
-            GeneralPrivacySection(highlighted: highlighted)
             GeneralDiscordSection(highlighted: highlighted)
             GeneralAutomationSection(highlighted: highlighted, fixture: automationFixture)
             GeneralUninstallSection(
@@ -252,20 +251,6 @@ private struct GeneralCustomStyleSection: View {
             NSWorkspace.shared.open(UserStyles.folder)
         } catch {
             folderFailure = error.localizedDescription
-        }
-    }
-}
-
-// MARK: - Community database
-
-private struct GeneralPrivacySection: View {
-    let highlighted: SettingsAnchor?
-
-    var body: some View {
-        SettingsSection(title: "Privacy") {
-            SettingsAction(title: "Game database", caption: "How games run on other Macs, from shared runs.") {
-                Button("Open Website") { NSWorkspace.shared.open(GameDatabase.pageURL) }
-            }
         }
     }
 }
