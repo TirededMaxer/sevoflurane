@@ -115,7 +115,7 @@ struct SettingsSearchTests {
     func `the holes the playtest found are closed`() {
         let searchable = SettingsCategory.allCases.flatMap(\.searchableItems)
         for anchor in [
-            SettingsAnchor.gamesUpscaler, .aboutDiagnostics, .engineMouse, .engineWineDiagnostics,
+            SettingsAnchor.gamesUpscaler, .aboutDiagnostics, .graphicsMouse, .diagnosticsWineLog,
         ] {
             #expect(searchable.contains { $0.id == anchor })
         }

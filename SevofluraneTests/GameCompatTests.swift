@@ -29,11 +29,29 @@ struct GameCompatTests {
         )
     }
 
-    private func community(_ verdict: String, runs: Int = 12, installs: Int = 4) -> GameCompatRecord.Community {
+    private func community(
+        _ verdict: String, runs: Int = 12, installs: Int = 4, leftOut: Int = 0,
+        reachedFrame: Double? = nil, played: Double? = nil, crashed: Double? = nil, settled: Int? = nil,
+    ) -> GameCompatRecord.Community {
         GameCompatRecord.Community(
             verdict: verdict, runs: runs, installs: installs, engine: "dormison-b1", medianFPS: 58,
             pageURL: URL(string: "https://kagerou.glass/sevoflurane/games/1-x")!,
+            leftOut: leftOut, reachedFrame: reachedFrame, played: played, settled: settled, crashed: crashed,
         )
+    }
+
+    // MARK: - Companions
+
+    @Test
+    func `a companion app is Verified through its partner and installs without a warning`() {
+        let record = GameCompatRecord.companion(.wallpaperEngine, name: "", deckCategory: nil)
+        #expect(record.name == "Wallpaper Engine")
+        #expect(record.mac.state == .verified)
+        #expect(record.mac.label == "Through Phosphene")
+        #expect(record.mac.tier == nil)
+        #expect(GameCompatVerdict.installRisk(record) == nil)
+        #expect(record.companion == .wallpaperEngine)
+        #expect(GameCompanion.appIDsLiteral == "{431960: true}")
     }
 
     // MARK: - The Mac badge
@@ -71,6 +89,9 @@ struct GameCompatTests {
         // Two passes that disagree withhold Verified too.
         let split = GameCompatVerdict.mac(antiCheat: nil, wiki: wiki(crossover: "playable", wine: "perfect"), proton: nil)
         #expect(split.state == .playable)
+        // The cap never raises: a better column that only runs stays Bronze.
+        let low = GameCompatVerdict.mac(antiCheat: nil, wiki: wiki(crossover: "menu", wine: "runs"), proton: nil)
+        #expect(low.tier == .bronze)
     }
 
     @Test
@@ -112,6 +133,112 @@ struct GameCompatTests {
         #expect(crashes.state == .unsupported)
         let glitches = GameCompatVerdict.mac(antiCheat: nil, wiki: nil, proton: nil, community: community("runs"))
         #expect(glitches.state == .playable)
+    }
+
+    @Test
+    func `the community sentence tells one Mac's runs as runs`() {
+        // Portal: three runs on one Mac, two of which never drew a frame.
+        let portal = GameCompatVerdict.mac(
+            antiCheat: nil, wiki: nil, proton: nil,
+            community: community("unplayable", runs: 3, installs: 1, reachedFrame: 0.333, played: 0.333, crashed: 0),
+        )
+        #expect(portal.tier == .borked)
+        #expect(portal.reason == "Sevoflurane players: it reached a frame in 1 of 3 runs on 1 Mac.")
+        #expect(!portal.reason.contains("crashing"))
+        // 9-nine-: it draws, but one session in four lasted.
+        let nine = GameCompatVerdict.mac(
+            antiCheat: nil, wiki: nil, proton: nil,
+            community: community("runs", runs: 4, installs: 1, reachedFrame: 1, played: 0.25, crashed: 0),
+        )
+        #expect(nine.tier == .bronze)
+        #expect(nine.reason
+            == "Sevoflurane players: it starts, but only 1 of 4 runs on 1 Mac was played past five minutes and ended by the player.")
+        #expect(!nine.reason.contains("glitches"))
+        // The database counts settled runs: 7 runs, 3 closed early, 3 of the other 4 failed.
+        let settled = GameCompatVerdict.mac(
+            antiCheat: nil, wiki: nil, proton: nil,
+            community: community("runs", runs: 7, installs: 1, reachedFrame: 1, played: 0.25, crashed: 0, settled: 4),
+        )
+        #expect(settled.reason
+            == "Sevoflurane players: it starts, but 3 of 4 runs on 1 Mac failed, not counting ones closed early.")
+        let several = GameCompatVerdict.mac(
+            antiCheat: nil, wiki: nil, proton: nil,
+            community: community("runs", runs: 20, installs: 3, reachedFrame: 1, played: 0.3, crashed: 0, settled: 9),
+        )
+        #expect(several.reason.contains("more than half the runs on a typical Mac failed, not counting ones closed early"))
+        let crashes = GameCompatVerdict.mac(
+            antiCheat: nil, wiki: nil, proton: nil,
+            community: community("runs", runs: 4, installs: 1, reachedFrame: 1, played: 0.75, crashed: 0.25),
+        )
+        #expect(crashes.reason == "Sevoflurane players: it plays, but 1 of 4 runs on 1 Mac crashed.")
+        let dark = GameCompatVerdict.describe(community("unplayable", runs: 3, installs: 1, reachedFrame: 0, played: 0, crashed: 0))
+        #expect(dark == "Sevoflurane players: it reached no frame in 3 runs on 1 Mac.")
+    }
+
+    @Test
+    func `the community sentence counts the judged runs and tells several Macs' shares as shares`() {
+        // Two runs a tool stopped: the sentence counts the three the verdict
+        // was taken over, and a frame share that includes stopped runs is no
+        // count of them.
+        let stopped = GameCompatVerdict.describe(
+            community("unplayable", runs: 5, installs: 1, leftOut: 2, reachedFrame: 0.4, played: 0, crashed: 0),
+        )
+        #expect(stopped == "Sevoflurane players: it reached a frame in fewer than half the runs, across 3 runs on 1 Mac.")
+        let short = GameCompatVerdict.describe(
+            community("runs", runs: 12, installs: 4, reachedFrame: 0.9, played: 0.4, crashed: 0),
+        )
+        #expect(short == "Sevoflurane players: it starts, but fewer than half the runs on a typical Mac were played past five minutes and ended by the player, across 12 runs on 4 Macs.")
+        #expect(GameCompatVerdict.describe(community("playable")) == "Sevoflurane players: playable across 12 runs on 4 Macs.")
+        // A summary from a server that sends no figures keeps to the verdict.
+        #expect(GameCompatVerdict.describe(community("unplayable")) == "Sevoflurane players rate it Borked across 12 runs on 4 Macs.")
+    }
+
+    @Test
+    func `one Mac below the wiki gives the wiki's tier capped at Silver, and names both`() {
+        // Portal: one Mac drew a frame in one run of three; the wiki rates
+        // Wine playable and CrossOver perfect.
+        let oneMac = community("unplayable", runs: 3, installs: 1, reachedFrame: 0.333, played: 0.333, crashed: 0)
+        let portal = GameCompatVerdict.mac(
+            antiCheat: nil, wiki: wiki(crossover: "perfect", wine: "playable"), proton: proton("platinum", total: 267),
+            community: oneMac,
+        )
+        #expect(portal.tier == .silver)
+        #expect(portal.state == .playable)
+        #expect(portal.reason == "AppleGamingWiki rates Wine playable, with minor glitches, and CrossOver perfect. "
+            + "Sevoflurane players: it reached a frame in 1 of 3 runs on 1 Mac.")
+        let record = GameCompatRecord(
+            appID: 400, name: "Portal", antiCheat: nil, wiki: wiki(crossover: "perfect", wine: "playable"), proton: nil,
+            community: oneMac, hasMacBuild: false, macArchitectures: nil, deckCategory: nil, mac: portal, nativeBadge: nil,
+            antiCheatBadge: GameCompatVerdict.antiCheat(nil), fetchedAt: .now,
+        )
+        #expect(GameCompatVerdict.installRisk(record) == nil)
+        // A wiki tier below Silver stays where it is.
+        let bronze = GameCompatVerdict.mac(antiCheat: nil, wiki: wiki(wine: "runs"), proton: nil, community: oneMac)
+        #expect(bronze.tier == .bronze)
+        // One Mac that rates it at least as well as the wiki keeps its own verdict.
+        let better = GameCompatVerdict.mac(
+            antiCheat: nil, wiki: wiki(wine: "unplayable"), proton: nil,
+            community: community("perfect", runs: 3, installs: 1),
+        )
+        #expect(better.tier == .platinum)
+        #expect(!better.reason.contains("AppleGamingWiki"))
+        // The anti-cheat caveat is kept as it is on the wiki's own path.
+        let guarded = GameCompatVerdict.mac(
+            antiCheat: antiCheat(["BattlEye"], status: "Denied"), wiki: wiki(crossover: "perfect", wine: "playable"),
+            proton: nil, community: oneMac,
+        )
+        #expect(guarded.tier == .silver)
+        #expect(guarded.reason.contains("Online play"))
+    }
+
+    @Test
+    func `two Macs below the wiki keep the community's verdict`() {
+        let badge = GameCompatVerdict.mac(
+            antiCheat: nil, wiki: wiki(crossover: "perfect", wine: "playable"), proton: nil,
+            community: community("unplayable", runs: 6, installs: 2, reachedFrame: 0.25, played: 0, crashed: 0),
+        )
+        #expect(badge.tier == .borked)
+        #expect(badge.reason == "Sevoflurane players: it reached a frame in fewer than half the runs on a typical Mac, across 6 runs on 2 Macs.")
     }
 
     @Test
@@ -309,7 +436,25 @@ struct GameCompatTests {
         #expect(summary.runs == 3)
         #expect(summary.medianFPS == 57.6)
         #expect(summary.pageURL.absoluteString == "https://kagerou.glass/sevoflurane/games/1962700-subnautica-2")
+        // A summary without the figures reads as one with none left out.
+        #expect(summary.leftOut == 0)
+        #expect(summary.reachedFrame == nil)
         #expect(GameCompatSources.community(data: Data("{}".utf8)) == nil)
+    }
+
+    @Test
+    func `the community summary carries the figures its verdict was taken from`() throws {
+        let json = """
+        {"appid":400,"engine":"dormison-r8","runs":5,"installs":1,"left_out":2,"reached_frame":0.333,
+         "played":0.333,"crashed":0,"verdict":"unplayable","total_runs":5,
+         "url":"https://kagerou.glass/sevoflurane/games/400-portal","game":{"appid":400}}
+        """
+        let summary = try #require(GameCompatSources.community(data: Data(json.utf8)))
+        #expect(summary.leftOut == 2)
+        #expect(summary.judged == 3)
+        #expect(summary.reachedFrame == 0.333)
+        #expect(summary.played == 0.333)
+        #expect(summary.crashed == 0)
     }
 
     @Test
@@ -382,6 +527,15 @@ struct CompatibilityStripSwitchTests {
         for script in [SteamCompatBadge.script, SteamCompatBadge.storeScript] {
             #expect(script.contains(#"cell("macOS version", native, nativeMark(native, appid))"#))
             #expect(script.contains("Sevoflurane players:"))
+        }
+    }
+
+    @Test
+    func `the 32-bit macOS row informs without a failing medal`() {
+        // The Windows version is the one that plays, so the row rates nothing.
+        for script in [SteamCompatBadge.script, SteamCompatBadge.storeScript] {
+            #expect(script.contains(#"row(infoMark(), "<b>macOS version:</b> 32-bit only"#))
+            #expect(!script.contains(#"medal("borked"), "<b>macOS version:</b>"#))
         }
     }
 

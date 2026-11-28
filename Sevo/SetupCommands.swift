@@ -15,7 +15,7 @@ struct SetupCommand: AsyncParsableCommand {
 
     @Option(
         name: .customLong("engine"),
-        help: "builtin | crossover. Default: CrossOver when usable, else built-in.",
+        help: "builtin | crossover. Default: as the app's assistant starts: the stored choice, else CrossOver where Steam already sits in a CrossOver bottle, else built-in.",
     ) var engine: String?
     @Option(
         name: .customLong("manifest"),
@@ -42,6 +42,11 @@ struct SetupCommand: AsyncParsableCommand {
             throw SevoExit.failed
         }
         Engine.active = try resolveEngine(from: detection)
+        // With nothing to set up the engine in use stands. A Mac that needs
+        // setup and was given no engine takes the assistant's default.
+        if engine == nil, provisioner.needsSetup {
+            Engine.chooseAtSetup(managed: !Engine.setupStartsOnCrossOver)
+        }
         guard provisioner.needsSetup else {
             print("already provisioned — engine \(Engine.active.description), "
                 + "Steam in bottle '\(SteamBottle.name)'")
@@ -62,7 +67,10 @@ struct SetupCommand: AsyncParsableCommand {
     }
 
     /// `--engine` is a deliberate override of the detection default, so an
-    /// impossible choice is an error rather than a silent fallback.
+    /// impossible choice is an error rather than a silent fallback. It is
+    /// stored like the assistant's Engine step, because the engine stage
+    /// resolves the active engine again from the stored choice, and installs
+    /// Dormison when that choice asks for it.
     private func resolveEngine(from detection: SetupDetection) throws -> Engine {
         switch engine {
         case nil:
@@ -72,13 +80,11 @@ struct SetupCommand: AsyncParsableCommand {
                 Sevo.printError("no usable CrossOver on this machine")
                 throw SevoExit.notProvisioned
             }
-            return .crossover
+            Engine.chooseAtSetup(managed: false)
+            return Engine.active
         case "builtin":
-            guard let version = detection.managedEngineVersions.last else {
-                Sevo.printError("no built-in engine installed — run: sevo engine install")
-                throw SevoExit.notProvisioned
-            }
-            return .managed(version: version)
+            Engine.chooseAtSetup(managed: true)
+            return Engine.active
         default:
             Sevo.printError("--engine must be builtin or crossover")
             throw SevoExit.badInvocation

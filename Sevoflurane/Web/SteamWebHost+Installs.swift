@@ -1,16 +1,13 @@
 import AppKit
 
 extension SteamWebHost {
-    /// How long the install wizard has to sit on one page before the Steam window
-    /// comes forward for it. A wizard `sevo app install` drives moves on within two
-    /// seconds a page, so only one that waits for a person outlasts this.
+    /// How long the install wizard may sit on one page before Steam comes
+    /// forward; `sevo app install` moves on within two seconds a page.
     static let installWizardPatience: Duration = .seconds(3)
 
-    /// The install wizard moved (``installWizardScript``). Steam draws the wizard —
-    /// folder choice, license agreement — as a modal inside its main window, so an
-    /// install started with that window off screen (from `sevo`, Quick Launch or a
-    /// `steam://` link) waits on a dialog nobody can see. A wizard that holds one
-    /// page for ``installWizardPatience`` brings the Steam window forward.
+    /// The install wizard moved (``installWizardScript``). It is a modal
+    /// inside Steam's main window, so one that holds a page for
+    /// ``installWizardPatience`` with that window off screen brings it forward.
     func noteInstallWizard(state: Int, appID: String) {
         installWizardState = state
         installWizardUpdates += 1
@@ -24,21 +21,20 @@ extension SteamWebHost {
                 .window,
                 "install wizard for app \(appID) waits on page \(state) with Steam off screen; showing Steam",
             )
-            // A closed Steam window is rebuilt by reloading the page, which
-            // cancels the wizard: it is opened again once the window is up.
+            // Rebuilding a closed window reloads the page and cancels the
+            // wizard, so it is reopened after.
             if desktop == nil, !appID.isEmpty { installWizardToReopen = appID }
             showSteam()
         }
     }
 
-    /// Opens the wizard a page rebuild cancelled, now that the Steam window it
-    /// draws into is on screen.
+    /// Reopens the wizard a page rebuild cancelled.
     func reopenInstallWizardIfNeeded() {
         guard let appID = installWizardToReopen, let id = Int(appID) else { return }
         installWizardToReopen = nil
         Task(name: "Reopen the install wizard") {
             // The second argument is the client the install is for, "0" being this one.
-            _ = await evaluateInContext("SteamClient.Installs.OpenInstallWizard([\(id)], \"0\"); 'ok'")
+            _ = await evaluateInContext("\(SteamSurface.Call.openInstallWizard.invocation("[\(id)]", SteamSurface.thisClient)); 'ok'")
             EventLog.shared.log(.window, "install wizard for app \(id) reopened in the Steam window")
         }
     }

@@ -3,14 +3,11 @@ import Observation
 import os
 
 /// The idempotent provisioning state machine behind the first-run assistant
-/// and Settings › Repair. Every stage is
-/// detect → perform → re-detect; quitting mid-setup and relaunching continues
-/// where it left off because detection, not stored progress, decides what
-/// still needs doing.
+/// and Settings › Recovery. Every stage is detect → perform → re-detect, so a
+/// relaunch mid-setup continues where it left off.
 ///
-/// Policy lives here; the machine-touching effects live behind
-/// ``SetupEnvironment`` so the DEBUG onboarding harness can run the same flow
-/// against a fixture machine.
+/// Machine-touching effects live behind ``SetupEnvironment`` so the DEBUG
+/// onboarding harness can run the same flow against a fixture machine.
 @MainActor
 @Observable
 final class Provisioner {
@@ -21,29 +18,31 @@ final class Provisioner {
         case done
     }
 
-    /// Where a run is in the fixed stage sequence, for the wizard's overall
-    /// progress bar. Stages that detection skips flash past.
-    struct Stage: Equatable {
-        let index: Int
-    }
+    typealias Stage = SetupStage
 
     private(set) var detection: SetupDetection?
     private(set) var activity: Activity = .idle
+    /// The stage a pass is in, kept through a failure so the failed stage
+    /// can be named; `nil` before a pass and after one that succeeded.
     private(set) var stage: Stage?
+    /// Where each stage of the pass stands. A stage with no entry is pending.
+    private(set) var stageStates: [Stage: SetupStageState] = [:]
     /// Progress within the current stage (the engine download), or `nil`
     /// where none is measurable.
     private(set) var stageFraction: Double?
-    /// An engine tarball to install in place of a download — chosen in the
-    /// wizard or Settings by someone who has the file, the release asset
-    /// saved by hand on a Mac the release feed does not reach. The engine
-    /// stage consumes it.
+    /// Bytes the current stage has received, where its total is unknown:
+    /// Steam's own download.
+    private(set) var stageBytes: Int64?
+    /// Why the last pass stopped; `nil` once another starts.
+    private(set) var failure: SetupFailure?
+    /// An engine tarball the engine stage installs in place of a download.
     var engineTarball: URL?
-    /// Whether this run installs the whole dependency catalog rather than the
-    /// required entries alone. `nil` reads
-    /// ``BottleDependencies/installsEverything`` when the stage runs, which is
-    /// what the wizard needs: its switch is pressed after this object exists.
+    /// Whether this run installs the whole dependency catalog. `nil` reads
+    /// the standing preference, ``BottleDependencies/installsEverything``,
+    /// when the stage runs; a test or a fixture names its own.
     var installsEveryDependency: Bool?
-    private let environment: any SetupEnvironment
+    /// What the pass acts on, and what the assistant asks about the Mac.
+    let environment: any SetupEnvironment
 
     init(environment: (any SetupEnvironment)? = nil) {
         self.environment = environment ?? LiveSetupEnvironment()
@@ -51,9 +50,8 @@ final class Provisioner {
 
     #if DEBUG
         /// A provisioner frozen mid-story, for the gallery's Repair pane. The
-        /// environment comes from the caller so this file stays buildable
-        /// where the harness is not — the `sevo` target compiles it without
-        /// `SetupDryRun.swift`.
+        /// caller passes the environment because the `sevo` target compiles
+        /// this file without `SetupDryRun.swift`.
         convenience init(
             previewActivity: Activity,
             detection: SetupDetection? = nil,
@@ -65,41 +63,62 @@ final class Provisioner {
         }
     #endif
 
-    /// Whether effects are simulated — the wizard badges itself so a
-    /// screenshot can never be mistaken for a real run.
+    // MARK: - What a pass reports
+
+    /// The stages of the pass in order, each with its state. Closing Steam
+    /// is listed only on a pass that had to.
+    var reports: [SetupStageReport] {
+        Stage.allCases.compactMap { stage in
+            let state = stageStates[stage]
+            if stage == .steamStop, state == nil { return nil }
+            return SetupStageReport(stage: stage, state: activity == .done ? .done : state ?? .pending)
+        }
+    }
+
+    /// How far the pass is, 0 to 1: the stages done, plus the known part of
+    /// the one under way.
+    var passFraction: Double {
+        let reports = reports
+        guard !reports.isEmpty else { return 0 }
+        let done = reports.reduce(0.0) { sum, report in
+            switch report.state {
+            case .done: sum + 1
+            case let .working(fraction): sum + (fraction ?? 0)
+            case .pending, .failed: sum
+            }
+        }
+        return done / Double(reports.count)
+    }
+
+    /// What the pass is doing, in its own words; `nil` while none runs.
+    var phase: String? {
+        if case let .working(phase) = activity { phase } else { nil }
+    }
+
+    /// Whether effects are simulated; the wizard badges itself so a
+    /// screenshot is never mistaken for a real run.
     var isDryRun: Bool {
         environment.isSimulation
     }
 
-    /// True when the app cannot reach a working library without the wizard:
-    /// no usable engine, or no Steam in the bottle we actually drive.
-    ///
-    /// The bottle's *name* matters: every path below this — `SteamBottle.root`,
-    /// the launch lines, the kill ladder — addresses `SteamBottle.name`, so a
-    /// Steam sitting in some other bottle is not a provisioned machine.
+    /// True when there is no usable engine, or no Steam in the bottle named
+    /// `SteamBottle.name`, the one every launch path addresses.
     var needsSetup: Bool {
         guard detection != nil else { return false }
         let ours = bottleRecord(named: environment.bottleName)?.hasSteam == true
         return !(detection?.hasEngine == true && ours)
     }
 
-    /// The record for `name` under the *active engine's* bottle root. A
-    /// CrossOver bottle and a managed prefix can share a name, and only the
-    /// active engine's one counts — matching by name alone let CrossOver's
-    /// "Steam" satisfy a managed-engine check and skip provisioning
-    /// entirely.
-    ///
-    /// The roots are compared as paths: `appendingPathComponent` gives a
-    /// directory URL a trailing slash only when that directory is already on
-    /// disk, so on a Mac whose bottle root does not exist yet the one
-    /// directory spelled two ways is two unequal URLs.
+    /// The record for `name` under the active engine's bottle root. Never
+    /// match by name alone: CrossOver's "Steam" would satisfy a managed-engine
+    /// check and skip provisioning.
     private func bottleRecord(named name: String) -> SetupDetection.Bottle? {
         ownBottles.first { $0.name == name }
     }
 
-    /// The bottles under the active engine's root: the ones a name chosen in
-    /// the wizard can mean. CrossOver's bottles and a managed engine's live
-    /// in different folders and can share names, "Steam" above all.
+    /// The bottles under the active engine's root. Roots are compared as
+    /// paths: `appendingPathComponent` adds a trailing slash only for a
+    /// directory already on disk, so a root not yet created compares unequal.
     var ownBottles: [SetupDetection.Bottle] {
         let root = environment.bottlesRoot.standardizedFileURL.path
         return detection?.bottles.filter {
@@ -107,49 +126,58 @@ final class Provisioner {
         } ?? []
     }
 
-    /// Whether what still needs doing starts with the engine: none on disk
-    /// and the built-in one wanted. The wizard offers the file route only
-    /// then — a failure past the engine has nothing a tarball fixes.
+    /// Whether no engine is on disk and the built-in one is wanted: the only
+    /// case where the wizard offers installing from a file.
     var engineInstallPending: Bool {
         guard let detection else { return false }
         return detection.managedEngineVersions.isEmpty
             && (detection.usableCrossOver == nil || environment.wantsManagedEngine)
     }
 
-    /// Names the bottle the remaining stages address. The wizard asks only
-    /// where detection found more than one Steam; a dry run's answer stays
-    /// inside the fixture.
+    /// Names the bottle the remaining stages address, and answers whether the
+    /// choice moved.
     ///
-    /// A client running in another bottle is stopped first, through
-    /// `stopClient`, which is the daemon's stop and pauses its supervision:
-    /// every stop rung aims at the bottles the preference and the boot record
-    /// name, so the stop has to land while the preference still names the
-    /// bottle that client runs in. `stopClient` narrates through its argument
-    /// and answers why it could not stop, and then the choice stays where it
-    /// was and the pass fails with that reason. The caller starts the client
-    /// again once the new bottle is provisioned. Answers whether the choice
-    /// moved.
+    /// A client in another bottle is stopped first through `stopClient` (the
+    /// daemon's stop), while the preference still names its bottle, because
+    /// every stop rung aims at the bottles the preference and boot record
+    /// name. When `stopClient` answers a refusal, the choice stays and the
+    /// pass fails with it. The caller restarts the client afterwards.
     @discardableResult
     func chooseBottle(
         named name: String,
         stoppingClient stopClient: (_ narrate: (String) -> Void) async -> String?,
     ) async -> Bool {
-        if !environment.isSimulation, Self.choosingStopsClient(
-            chosen: prefixPath(of: name),
-            configured: prefixPath(of: environment.bottleName),
-            booted: BootedBottle.target?.prefix.standardizedFileURL.path,
-        ) {
-            activity = .working(InterfaceCopy.localized("Stopping Steam…"))
+        // A pass under way owns the activity; the choice moves between passes.
+        guard !isWorking else { return false }
+        failure = nil
+        stageStates = [:]
+        if closesSteam(toChoose: name) {
+            beginStage(.steamStop, String(localized: "Stopping Steam…"))
             SetupLog.log("provision: stopping the client before moving to bottle \(name)")
             if let refusal = await stopClient({ activity = .working(InterfaceCopy.localized($0)) }) {
-                activity = .failed(refusal)
+                fail(SetupFailure(stage: .steamStop, cause: refusal, advice: nil), saying: refusal)
                 SetupLog.log("provision: the bottle stays \(environment.bottleName) — \(refusal)")
                 return false
             }
+            stageStates[.steamStop] = .done
         }
+        stage = nil
         activity = .idle
         environment.chooseBottle(named: name)
         return true
+    }
+
+    /// Whether moving to the bottle named `name` closes a Steam first. A
+    /// simulated machine has one to close only when told so.
+    func closesSteam(toChoose name: String) -> Bool {
+        guard !environment.isSimulation else {
+            return environment.simulatesRunningSteam && name != environment.bottleName
+        }
+        return Self.choosingStopsClient(
+            chosen: prefixPath(of: name),
+            configured: prefixPath(of: environment.bottleName),
+            booted: BootedBottle.target?.prefix.standardizedFileURL.path,
+        )
     }
 
     /// Whether choosing the bottle at `chosen` stops the client first: the
@@ -170,48 +198,72 @@ final class Provisioner {
 
     // MARK: - Stage actions
 
-    /// Creates the Steam bottle if missing, silent-installs the Steam
-    /// bootstrapper, then runs the headless full-client update. Each stage is
-    /// skipped when detection says its product already exists.
-    ///
-    /// `rebuildingSteam` runs the two Steam stages over a bottle detection
-    /// already calls provisioned: the bootstrapper is fetched and run again
-    /// and the headless update follows it, which is how a client whose own
-    /// files are damaged is made whole. Rosetta, the engine and the prefix
-    /// stay as they are, and so do the games and saves inside it.
+    /// Runs every stage whose product detection does not find.
+    /// `rebuildingSteam` reruns the bootstrapper and headless update over a
+    /// provisioned bottle to repair damaged client files, leaving Rosetta,
+    /// the engine, the prefix and its games and saves as they are.
     private func provisionSteam(rebuildingSteam: Bool) async {
         guard detection != nil else { return }
         let interval = PerfProbe.setup.beginInterval("Provision")
         defer { PerfProbe.setup.endInterval("Provision", interval) }
         let bottleName = environment.bottleName
+        failure = nil
+        // Closing Steam, when this pass had to, happened before it began.
+        stageStates = stageStates.filter { $0.key == .steamStop && $0.value == .done }
         do {
-            try await installRosettaIfMissing()
-            try await installEngineIfMissing()
+            try await run(.rosetta) { try await installRosettaIfMissing() }
+            try await run(.engine) { try await installEngineIfMissing() }
             // The engine stage can move the bottles root; the lease follows.
             holdBottle()
-            try await createBottleIfMissing(bottleName)
-            try await installBootstrapper(inBottle: bottleName, force: rebuildingSteam)
-            try await updateClient(inBottle: bottleName, force: rebuildingSteam)
-            try await installGameDependencies()
+            try await run(.bottle) { try await createBottleIfMissing(bottleName) }
+            try await run(.installer) { try await installBootstrapper(inBottle: bottleName, force: rebuildingSteam) }
+            try await run(.client) { try await updateClient(inBottle: bottleName, force: rebuildingSteam) }
+            try await run(.dependencies) { try await installGameDependencies() }
+            stage = nil
             activity = .done
             if !environment.isSimulation { BottleReadiness.recordProvisionSucceeded() }
             SetupLog.log("provision: Steam client present in bottle \(bottleName)")
         } catch {
-            activity = .failed("\(error)")
+            let provision = error as? ProvisionError
+            let said = provision?.description ?? SetupFailureText.sentence(error)
+            let advice = provision.map(\.advice) ?? SetupFailureText.advice(error)
+            fail(
+                SetupFailure(
+                    stage: stage, cause: provision?.cause ?? said,
+                    advice: provision.map { $0.pageAdvice ?? $0.advice } ?? advice,
+                ),
+                saying: [said, advice].compactMap(\.self).joined(separator: " "),
+            )
             if !environment.isSimulation {
                 BottleReadiness.recordProvisionFailed(
-                    "\(error)",
-                    blocksClientStart: (error as? ProvisionError)?.leavesNothingToStart ?? false,
+                    said,
+                    blocksClientStart: provision?.leavesNothingToStart ?? false,
                 )
             }
-            SetupLog.log("provision failed: \(error)")
+            SetupLog.log("provision failed: \(provision?.detail ?? "\(error)")")
         }
-        stage = nil
         stageFraction = nil
+        stageBytes = nil
     }
 
-    /// Re-runs a failed provisioning pass. Detection decides what still needs
-    /// doing, so only the stage that failed (and those after it) run again.
+    /// Runs one stage of the pass and marks it done; a stage that finds its
+    /// product in place is done at once.
+    private func run(_ stage: Stage, _ body: () async throws -> Void) async throws {
+        self.stage = stage
+        stageFraction = nil
+        stageBytes = nil
+        try await body()
+        stageStates[stage] = .done
+    }
+
+    /// Ends the pass on `failure`, with `text` as what Settings shows.
+    private func fail(_ failure: SetupFailure, saying text: String) {
+        self.failure = failure
+        if let stage = failure.stage { stageStates[stage] = .failed }
+        activity = .failed(text)
+    }
+
+    /// Re-runs a failed pass from the stage that failed.
     func retry() async {
         guard case .failed = activity else { return }
         activity = .idle
@@ -219,9 +271,11 @@ final class Provisioner {
         await provisionAndConfigure()
     }
 
-    private func beginStage(_ index: Int, _ phase: String) {
-        stage = Stage(index: index)
+    private func beginStage(_ stage: Stage, _ phase: String) {
+        self.stage = stage
         stageFraction = nil
+        stageBytes = nil
+        stageStates[stage] = .working(fraction: nil)
         activity = .working(InterfaceCopy.localized(phase))
     }
 
@@ -229,57 +283,57 @@ final class Provisioner {
         let all = installsEveryDependency ?? BottleDependencies.installsEverything
         for dependency in BottleDependencies.provisioned(all: all) {
             guard !environment.isDependencyInstalled(dependency) else { continue }
-            beginStage(6, String(localized: "Installing \(dependency.name)…"))
+            beginStage(.dependencies, String(localized: "Installing \(dependency.name)…"))
             let result = await environment.installDependency(dependency)
             guard result.succeeded, environment.isDependencyInstalled(dependency) else {
-                // A bottle without a font pack or a legacy runtime still runs
-                // Steam and its games, so only a required entry is worth
-                // ending the whole setup over; the rest are installable again
-                // from Settings › Engine.
+                // Only a required entry ends setup; the rest can be
+                // installed later from Settings › Engine.
                 guard dependency.required else {
                     SetupLog.log("provision: \(dependency.name) did not install: "
                         + "\(result.output.suffix(200))")
                     continue
                 }
-                throw ProvisionError(String(localized: "\(dependency.name) installation failed: \(result.output.suffix(300))"))
+                throw ProvisionError(
+                    String(localized: "\(dependency.name) installation failed: \(result.output.suffix(300))"),
+                    cause: String(localized: "\(dependency.name) did not install."),
+                )
             }
         }
     }
 
-    /// The whole stack is x86_64; without Rosetta neither cxbottle nor the
-    /// client runs. `softwareupdate` shows Apple's own progress; nothing of
-    /// ours to configure.
+    /// The whole stack is x86_64, so nothing runs without Rosetta.
     private func installRosettaIfMissing() async throws {
         guard detection?.rosetta == false else { return }
-        beginStage(1, "Installing Rosetta…")
+        beginStage(.rosetta, "Installing Rosetta…")
         SetupLog.log("provision: installing Rosetta")
         let result = await environment.installRosetta()
         guard result.succeeded else {
-            // A standard (non-administrator) macOS account can be refused
-            // here; the one honest exit is naming the command an admin can
-            // run, in the wizard instead of a forum.
+            // A standard (non-administrator) account can be refused here, so
+            // the error names the command an administrator can run.
             throw ProvisionError(
                 String(localized: "Rosetta install failed: \(result.output.suffix(200)). If this account isn't an administrator, run \"softwareupdate --install-rosetta --agree-to-license\" in Terminal as one, then Try Again."),
+                cause: "",
+                pageAdvice: String(localized: "An administrator of this Mac can install it. Then try again."),
             )
         }
         await refreshDetection()
     }
 
-    /// The managed engine is downloaded from the manifest when nothing else
-    /// can run Steam — or when the stored engine
-    /// choice asks for it despite a usable CrossOver, which is how the
-    /// Engine pane's "Built-in engine (downloads on switch)" option lands.
+    /// Installs the managed engine when nothing else can run Steam or the
+    /// stored engine choice asks for it despite a usable CrossOver.
     private func installEngineIfMissing() async throws {
         guard let detection else { return }
         let managedWanted = detection.usableCrossOver == nil
             || environment.wantsManagedEngine
         if managedWanted, detection.managedEngineVersions.isEmpty {
-            beginStage(2, "Installing the game engine…")
+            beginStage(.engine, "Installing the game engine…")
             SetupLog.log("provision: installing managed engine")
             let result = await environment.installEngine(from: engineTarball, progress: engineProgress())
             guard result.succeeded else {
                 throw ProvisionError(
-                    String(localized: "engine install failed: \(result.output.suffix(200))"),
+                    String(localized: "engine install failed: \(result.output)"),
+                    cause: result.output,
+                    advice: result.advice,
                     leavesNothingToStart: true,
                 )
             }
@@ -291,68 +345,103 @@ final class Provisioner {
             Engine.active = Engine.resolve(from: refreshed)
         }
         guard self.detection?.hasEngine == true else {
-            throw ProvisionError(InterfaceCopy.localized("no usable engine after install"), leavesNothingToStart: true)
+            throw ProvisionError(
+                InterfaceCopy.localized("no usable engine after install"),
+                cause: "",
+                leavesNothingToStart: true,
+            )
         }
     }
 
-    /// Installs an engine already on disk — a release tarball or a tree built
-    /// here — outside the provisioning sequence, which is Settings › Engine's
-    /// route for adding a release by hand. Narrates through `activity` while
-    /// it runs and rests at `.idle` after; the version installed comes back,
-    /// and the caller decides whether to switch to it.
+    /// Installs an engine tarball or tree from disk outside the provisioning
+    /// sequence (Settings › Engine), answering the version installed; the
+    /// caller decides whether to switch to it.
     func installEngine(from source: URL) async throws -> String {
         guard !isWorking else {
-            throw ProvisionError(InterfaceCopy.localized("setup is already running"))
+            let running = InterfaceCopy.localized("setup is already running")
+            throw ProvisionError(running, cause: running)
         }
-        beginStage(2, "Installing the game engine…")
+        beginStage(.engine, "Installing the game engine…")
         SetupLog.log("installing engine from \(source.path)")
         let result = await environment.installEngine(from: source, progress: engineProgress())
         stage = nil
+        stageStates = [:]
         stageFraction = nil
         activity = .idle
         await refreshDetection()
         guard result.succeeded else {
-            throw ProvisionError(String(localized: "engine install failed: \(result.output.suffix(200))"))
+            throw ProvisionError(
+                String(localized: "engine install failed: \(result.output)"), cause: result.output, advice: result.advice,
+            )
         }
         return result.output
     }
 
-    /// Setup is installing or repairing something: an engine, the bottle, the client.
+    /// Setup is installing or repairing something.
     var isWorking: Bool {
         if case .working = activity { true } else { false }
     }
 
-    /// The engine stage's narration: each new phase is logged once and shown,
-    /// the fraction rides along for the progress bar.
+    /// The engine stage's narration: each new phase is logged once.
     private func engineProgress() -> @Sendable (String, Double?) -> Void {
         { [weak self] phase, fraction in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
+                    // A report that lands after its stage ended belongs to nothing.
+                    guard let self, self.stage == .engine, self.isWorking else { return }
                     let localizedPhase = InterfaceCopy.localized(phase)
-                    if self?.activity != .working(localizedPhase) {
+                    if self.activity != .working(localizedPhase) {
                         SetupLog.log("engine install: \(phase)")
-                        self?.activity = .working(localizedPhase)
+                        self.activity = .working(localizedPhase)
                     }
-                    self?.stageFraction = fraction
+                    self.stageFraction = fraction
+                    self.stageStates[.engine] = .working(fraction: fraction)
                 }
             }
         }
     }
 
     private func createBottleIfMissing(_ bottleName: String) async throws {
-        guard bottleRecord(named: bottleName) == nil else {
-            return
+        // A Steam-less bottle whose boot never finished, or that Steam's
+        // installer failed in, is set aside and rebuilt: the installer would
+        // fail the same way again.
+        let rebuilding = bottleRecord(named: bottleName).map {
+            !$0.hasSteam && (!environment.bottleIsComplete(named: bottleName)
+                || environment.steamInstallerFailed(inBottle: bottleName))
         }
-        beginStage(3, "Creating the Steam environment…")
+        if rebuilding == false { return }
+        beginStage(.bottle, "Creating the Steam environment…")
+        if rebuilding == true {
+            do {
+                let aside = try await environment.setAsideBottle(named: bottleName)
+                SetupLog.log("provision: bottle \(bottleName) is unfinished or Steam's installer failed in it; set it aside as \(aside) to build it again")
+            } catch {
+                throw ProvisionError(
+                    String(localized: "could not set aside an unfinished bottle: \(error.localizedDescription)"),
+                    cause: SetupFailureText.sentence(error),
+                    leavesNothingToStart: true,
+                )
+            }
+            await refreshDetection()
+        }
         SetupLog.log("provision: creating bottle \(bottleName) (win10_64)")
         let create = await environment.createBottle(named: bottleName)
         guard create.succeeded else {
             throw ProvisionError(
                 String(localized: "bottle creation failed: \(create.output.suffix(200))"),
+                cause: "",
                 leavesNothingToStart: true,
             )
         }
         await refreshDetection()
+        guard environment.bottleIsComplete(named: bottleName) else {
+            SetupLog.log("provision: bottle \(bottleName) booted without its 32-bit system DLLs (syswow64)")
+            throw ProvisionError(
+                String(localized: "the new bottle has no 32-bit Windows files, so the engine may be damaged"),
+                cause: String(localized: "It came out incomplete."),
+                leavesNothingToStart: true,
+            )
+        }
     }
 
     private func installBootstrapper(
@@ -360,7 +449,7 @@ final class Provisioner {
     ) async throws {
         guard force || !steamPresent(inBottle: bottleName) else { return }
 
-        beginStage(4, "Downloading the Steam installer…")
+        beginStage(.installer, "Downloading the Steam installer…")
         SetupLog.log("provision: downloading SteamSetup.exe")
         try await environment.downloadSteamInstaller(intoBottle: bottleName)
 
@@ -369,40 +458,36 @@ final class Provisioner {
         SetupLog.log("provision: silent NSIS install")
         let install = await environment.runSteamInstaller(inBottle: bottleName)
         guard install.succeeded else {
+            environment.markSteamInstallerFailed(inBottle: bottleName)
             let status = install.status.map(String.init) ?? InterfaceCopy.localized("no exit status")
             let output = install.output.trimmingCharacters(in: .whitespacesAndNewlines)
             throw ProvisionError(
                 output.isEmpty
                     ? String(localized: "Steam installer failed (exit \(status)) without printing anything")
                     : String(localized: "Steam installer failed (exit \(status)): \(output.suffix(200))"),
+                cause: "",
+                pageAdvice: String(localized: "Try Again runs it from the start."),
                 leavesNothingToStart: true,
             )
         }
     }
 
-    /// Bootstrapper → full client, no login needed (the lancache-prefill
-    /// trick). On a bottle whose client is unfinished this is the update pass
-    /// — `-forcesteamupdate -forcepackagedownload` brings a client of any age
-    /// up to current. A complete client is left to update itself: the
-    /// updater would run inside the bottle of the client that is up, and
-    /// that client's own updater owns the same files. `force` is the rebuild,
-    /// which stops the client first.
+    /// Bootstrapper → full client with no login (the lancache-prefill trick).
+    /// A complete client is left to update itself, since its own updater owns
+    /// the same files; `force` is the rebuild, which stops the client first.
     private func updateClient(inBottle bottleName: String, force: Bool) async throws {
         guard force || !clientFullyUpdated(inBottle: bottleName) else { return }
         beginStage(
-            5,
+            .client,
             steamPresent(inBottle: bottleName)
                 ? "Updating Steam…"
                 : "Downloading Steam (this is the long step)…",
         )
-        // The CDN's bootstrapper is old enough that its first update replaces
-        // the updater itself, and the new updater then wants the separate
-        // win64 client package. One pass leaves that package — hundreds of
-        // megabytes behind an updater window — for the user's first launch
-        // to download; looping until the win64 manifest lands absorbs it here,
-        // where "Updating Steam…" is already on screen. Passes continue
-        // while each one moves bytes into `package/`, because a small fixed
-        // cap gives up mid-download on a slow switch.
+        // The CDN bootstrapper's first update replaces the updater, which
+        // then wants the separate win64 package (hundreds of MB); looping
+        // until its manifest lands keeps that download out of first launch.
+        // Passes continue while each moves bytes into `package/`, because a
+        // small fixed cap gives up mid-download on a slow switch.
         var lastPayload = packagePayloadBytes(inBottle: bottleName)
         for pass in 1 ... 6 {
             if pass > 1 {
@@ -411,7 +496,7 @@ final class Provisioner {
             } else {
                 SetupLog.log("provision: headless client update")
             }
-            await environment.updateSteamClient(inBottle: bottleName)
+            await updateWhileCountingBytes(inBottle: bottleName)
             await refreshDetection()
             if clientFullyUpdated(inBottle: bottleName) { return }
             let payload = packagePayloadBytes(inBottle: bottleName)
@@ -423,14 +508,31 @@ final class Provisioner {
         else {
             throw ProvisionError(
                 InterfaceCopy.localized("client update finished but steamclient64.dll is missing"),
+                cause: "",
+                advice: SetupFailureText.networkAdvice,
                 leavesNothingToStart: true,
             )
         }
-        // The tree is there with packages staged: the client's own
-        // bootstrapper applies them on its first launch, so an incomplete
-        // headless pass is a note, never a wall.
+        // The client applies staged packages at first launch, so an
+        // incomplete headless pass is not a failure.
         SetupLog.log("provision: update incomplete after the headless passes — "
             + "the client applies the staged packages at first launch")
+    }
+
+    /// One headless update, with ``stageBytes`` following what lands in the
+    /// client's staging folder: the updater reports nothing, and its total
+    /// is Steam's to know.
+    private func updateWhileCountingBytes(inBottle name: String) async {
+        let counting = Task(name: "Count Steam's download") { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled, let self else { return }
+                let bytes = packagePayloadBytes(inBottle: name)
+                if bytes > 0, bytes != stageBytes { stageBytes = bytes }
+            }
+        }
+        await environment.updateSteamClient(inBottle: name)
+        counting.cancel()
     }
 
     private func steamExePath(inBottle name: String) -> String {
@@ -439,8 +541,7 @@ final class Provisioner {
             .appendingPathComponent("Steam.exe").path
     }
 
-    /// Bytes sitting in the client's `package/` staging directory — the
-    /// updater's visible progress between self-replacements.
+    /// Bytes in the client's `package/` staging directory.
     private func packagePayloadBytes(inBottle name: String) -> Int64 {
         let bottle = environment.bottlesRoot.appendingPathComponent(name)
         let package = SteamBottle.steamRoot(inBottle: bottle)
@@ -455,9 +556,8 @@ final class Provisioner {
         }
     }
 
-    /// Whether the bottle's client is current enough that a launch goes
-    /// straight through: the win64 package manifest is what the self-updated
-    /// updater installs last. A dry run has no bottle on disk to ask.
+    /// Whether the client is fully updated: the win64 package manifest is the
+    /// last thing the updater installs.
     private func clientFullyUpdated(inBottle name: String) -> Bool {
         guard !environment.isSimulation else {
             return steamPresent(inBottle: name)
@@ -469,32 +569,26 @@ final class Provisioner {
         return FileManager.default.fileExists(atPath: manifest.path)
     }
 
-    /// Applies the idempotent bottle configuration every adoption gets —
-    /// today the tray suppression; renderer/msync knobs land here too.
-    ///
-    /// Dormison's Mac driver reads `Mac Driver\StatusItems` and, off, hands
-    /// Steam's tray icon to explorer.exe's own systray window, which the
-    /// Explorer tray values keep hidden: no status item ever appears.
-    /// CrossOver's driver makes one regardless, and
-    /// `BottleSupervisor.suppressWineTray` removes it once the client is up.
+    /// Applies the idempotent bottle configuration: tray suppression, the SDL
+    /// bus value, the GPU registry entry and the graphics files. CrossOver's
+    /// driver ignores the tray values, so `BottleSupervisor.suppressWineTray`
+    /// removes its status item once the client is up.
     func configureBottle(named name: String) async {
-        // Leaves `activity` alone: the wizard's Continue button gates on
-        // `.done`, which this reassert must not overwrite.
+        // Never touches `activity`: the assistant moves on when a pass reads `.done`.
         await environment.configureBottle(named: name)
     }
 
-    /// The quit's half of setup: a stage still running has Wine processes in
-    /// the bottle that nothing else owns, so they end with the app.
+    /// Ends the bottle's Wine processes when the app quits mid-stage, since
+    /// nothing else owns them.
     func endForQuit() async {
         guard isWorking else { return }
         SetupLog.log("provision: quitting mid-setup — ending the bottle's processes")
         await environment.endWineProcesses(inBottle: environment.bottleName)
     }
 
-    /// The wizard's whole sequence: install Steam, then apply the idempotent
-    /// bottle configuration the boot path also reasserts. The bottle is held
-    /// (``ProvisioningLease``) from the first stage to the last registry
-    /// write, so the daemon starts no client in it meanwhile.
+    /// The wizard's whole sequence: install Steam, then configure the bottle.
+    /// The bottle is held (``ProvisioningLease``) throughout so the daemon
+    /// starts no client in it.
     func provisionAndConfigure(rebuildingSteam: Bool = false) async {
         holdBottle()
         defer { releaseBottle() }
@@ -549,14 +643,31 @@ final class Provisioner {
     }
 
     private struct ProvisionError: Error, CustomStringConvertible {
+        /// What failed and why, as Settings says it and the log keeps it.
         let description: String
-        /// Whether the stage that threw leaves nothing to start: no engine,
-        /// no bottle, no Steam in it. The client start is held until such a
-        /// failure is retried or the user asks for it anyway.
+        /// The cause alone, for a page that names the failed stage itself.
+        let cause: String
+        /// What to do about it, on every surface.
+        let advice: String?
+        /// What to do about it on a first-run page, where `description`
+        /// says the same to someone with a terminal.
+        let pageAdvice: String?
+        /// Whether the failed stage leaves no engine, bottle or Steam, which
+        /// holds the client start until a retry or the user overrides it.
         let leavesNothingToStart: Bool
 
-        init(_ description: String, leavesNothingToStart: Bool = false) {
+        var detail: String {
+            description
+        }
+
+        init(
+            _ description: String, cause: String, advice: String? = nil, pageAdvice: String? = nil,
+            leavesNothingToStart: Bool = false,
+        ) {
             self.description = description
+            self.cause = cause
+            self.advice = advice
+            self.pageAdvice = pageAdvice
             self.leavesNothingToStart = leavesNothingToStart
         }
     }

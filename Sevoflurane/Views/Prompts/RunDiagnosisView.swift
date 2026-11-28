@@ -1,0 +1,155 @@
+import Propofol
+import SwiftUI
+
+/// What happened to one run: the first finding's sentence and evidence, the
+/// other findings as rows, then either the first finding's action or the
+/// question of sending the report.
+struct RunDiagnosisView: View {
+    @Bindable var model: RunDiagnosisModel
+
+    static let width: CGFloat = 460
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.md) {
+            FindingHeader(finding: model.headline)
+            if !model.others.isEmpty {
+                OtherFindings(model: model)
+            }
+            switch model.face {
+            case .findings: FindingsFace(model: model)
+            case .report: ReportFace(model: model)
+            }
+        }
+        .padding(Theme.Space.lg)
+        .frame(width: Self.width)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The cause first: its sentence, then the one line that shows it.
+private struct FindingHeader: View {
+    let finding: RunDiagnosis.Finding
+
+    var body: some View {
+        HStack(alignment: .top, spacing: Theme.Space.md) {
+            Image(systemName: finding.cause.symbol)
+                .font(.system(size: 26))
+                .foregroundStyle(finding.cause == .unexplained ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
+                .frame(width: 32)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                Text(finding.sentence)
+                    .font(SettingsType.heading)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(finding.evidence)
+                    .font(SettingsType.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+/// The findings under the first, each with its own action as a plain button.
+private struct OtherFindings: View {
+    let model: RunDiagnosisModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.md) {
+            ForEach(model.others) { finding in
+                if finding.id != model.others.first?.id { Divider() }
+                OtherFinding(
+                    finding: finding, isTaken: model.taken.contains(finding.cause), isWorking: model.isWorking,
+                ) { model.perform(finding) }
+            }
+        }
+        .padding(Theme.Space.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary.opacity(0.6), in: Theme.innerShape)
+    }
+}
+
+/// One further finding: its sentence with the game as "it", its evidence, and
+/// its action under them.
+private struct OtherFinding: View {
+    let finding: RunDiagnosis.Finding
+    let isTaken: Bool
+    let isWorking: Bool
+    let perform: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SettingsMetrics.captionGap) {
+            Text(finding.brief)
+                .font(SettingsType.title)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(finding.evidence)
+                .font(SettingsType.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if isTaken {
+                SettingsStatus(.done, String(localized: "Done"))
+                    .padding(.top, SettingsMetrics.captionGap)
+            } else if let label = finding.action?.label {
+                Button(label, action: perform)
+                    .controlSize(.small)
+                    .disabled(isWorking)
+                    .padding(.top, SettingsMetrics.captionGap)
+            }
+        }
+    }
+}
+
+/// The first finding's action, the report as the way past it, and the mute.
+private struct FindingsFace: View {
+    @Bindable var model: RunDiagnosisModel
+
+    var body: some View {
+        switch model.progress {
+        case let .working(text): SettingsStatus(.working, text)
+        case let .failed(text): SettingsStatus(.failure, text)
+        case nil: EmptyView()
+        }
+        if model.headline.action?.changesTheGame == true {
+            Text("Applies the next time the game starts. Settings \u{203A} Games can undo it.")
+                .font(SettingsType.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if model.canStopAsking {
+            Toggle("Don\u{2019}t show this again for this game", isOn: $model.stopsAsking)
+        }
+        HStack(spacing: Theme.Space.sm) {
+            Button("View Report\u{2026}") { model.showReport() }
+            Spacer()
+            if let label = model.headline.action?.label {
+                Button("Not Now") { model.notNow() }
+                    .keyboardShortcut(.cancelAction)
+                Button(label) { model.perform(model.headline) }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(model.isWorking)
+            } else {
+                Button("OK") { model.notNow() }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+    }
+}
+
+private struct ReportFace: View {
+    let model: RunDiagnosisModel
+
+    var body: some View {
+        HStack {
+            Button("Reports") {
+                NSApp.sendAction(#selector(AppDelegate.showReports(_:)), to: NSApp.delegate, from: nil)
+                model.reportFinished()
+            }
+            Button("Close") { model.reportFinished() }
+                .keyboardShortcut(.cancelAction)
+        }
+    }
+}

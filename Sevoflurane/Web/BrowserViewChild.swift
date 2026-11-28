@@ -2,10 +2,10 @@ import AppKit
 import os
 import WebKit
 
-/// One embedded web page (store, community, profile) living as a native child
-/// web view over a Steam window's page — the WKWebView stand-in for CEF's
-/// BrowserView. Its cookies persist in the default website data store, so a
-/// web login in the store survives app restarts.
+/// One embedded web page (store, community, profile) as a native child web
+/// view over a Steam window's page: the WKWebView stand-in for CEF's
+/// BrowserView. Its cookies live in the default website data store, so a web
+/// login in the store survives app restarts.
 @MainActor
 final class BrowserViewChild: NSObject {
     struct Status: Encodable {
@@ -72,8 +72,11 @@ final class BrowserViewChild: NSObject {
         configuration.applicationNameForUserAgent = "Valve Steam Client"
         var scripts: [WKUserScript] = []
         if let mask = StreamerMask.script(for: .current) {
+            // In a world of its own: the script holds the real account
+            // names, and in the page's world a page could take them from it
+            // by wrapping any built-in the script calls.
             scripts.append(WKUserScript(
-                source: mask, injectionTime: .atDocumentEnd, forMainFrameOnly: false,
+                source: mask, injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: Self.maskWorld,
             ))
         }
         // The Mac compatibility strip on store game pages. It asks for its
@@ -95,9 +98,9 @@ final class BrowserViewChild: NSObject {
         webView = SteamBrowserWebView(frame: .zero, configuration: configuration)
         webView.isHidden = true
         webView.allowsBackForwardNavigationGestures = true
-        webView.isInspectable = true
-        // Steam's tracking placeholders are empty pages; an opaque white flash
-        // under every internal route is WebKit's default without this.
+        webView.isInspectable = WebInspection.isAllowed
+        // Steam's tracking placeholders are empty pages, and WebKit's opaque
+        // default background flashes white under every internal route.
         if webView.responds(to: Selector(("_setDrawsBackground:"))) {
             webView.setValue(false, forKey: "drawsBackground")
         }
@@ -112,10 +115,9 @@ final class BrowserViewChild: NSObject {
         // flipped terms.
         webView.autoresizingMask = [.minYMargin]
         container.addSubview(webView)
-        // Same-document navigations (the store and community are pushState
-        // SPAs) never reach the navigation delegate; the URL and title
-        // observations are what keeps Steam's history model and title bar in
-        // sync for those.
+        // Same-document navigations (pushState on the store and community)
+        // never reach the navigation delegate; these observations keep
+        // Steam's history model and title bar in sync for them.
         observations = [
             webView.observe(\.url) { [weak self] _, _ in
                 onMainThread { self?.fireHistoryChanged() }
@@ -287,10 +289,9 @@ final class BrowserViewChild: NSObject {
         )
     }
 
-    /// Steam's browser manager mirrors the browser's *whole* history model —
-    /// `history-changed` must carry `{entries: [{url, key}…], index}` or its
-    /// `LoadURL` throws before ever reaching the browser and every web
-    /// navigation silently dies on the previous page.
+    /// Steam's browser manager mirrors the browser's whole history model:
+    /// `history-changed` must carry `{entries: [{url, key}…], index}`, or its
+    /// `LoadURL` throws and every web navigation stays on the previous page.
     func fireHistoryChanged() {
         let list = webView.backForwardList
         var entries = list.backList.map(Self.historyEntry)
@@ -310,13 +311,30 @@ final class BrowserViewChild: NSObject {
     }
 
     /// A history entry's key identifies it across diffs (push/pop/replace
-    /// detection, client backstack jumps); the item's identity is the one
-    /// thing stable for its lifetime.
+    /// detection, backstack jumps); the item's object identity is stable for
+    /// its lifetime.
     private static func historyEntry(_ item: WKBackForwardListItem) -> [String: String] {
         [
             "url": item.url.absoluteString,
             "key": String(UInt(bitPattern: ObjectIdentifier(item).hashValue), radix: 36),
         ]
+    }
+}
+
+extension BrowserViewChild {
+    static let maskWorld = WKContentWorld.world(name: "sevoflurane.mask")
+}
+
+/// Whether Safari's inspector may attach to the app's web views. They hold a
+/// signed-in Steam session, so a shipped build opens them only in Debug mode.
+@MainActor
+enum WebInspection {
+    static var isAllowed: Bool {
+        #if DEBUG
+            true
+        #else
+            DebugModeSwitch.shared.isOn
+        #endif
     }
 }
 
@@ -447,13 +465,14 @@ extension BrowserViewChild: WKUIDelegate {
 /// Answers the store page's Mac compatibility strip: the record for a game
 /// (``GameCompatService``), the same one the library page draws, or
 /// `{"off": true}` while Settings has the strip off. A message carrying
-/// `open` is a source link, opened in the default browser; one carrying
-/// `playMac` starts the game's macOS build in Steam for Mac.
+/// `open` is a source link, opened in the default browser; `playMac` starts
+/// the game's macOS build in Steam for Mac; `companion` opens the partner app.
 private final class StoreCompatHandler: NSObject, WKScriptMessageHandlerWithReply {
     func userContentController(
         _: WKUserContentController, didReceive message: WKScriptMessage,
     ) async -> (Any?, String?) {
         guard message.frameInfo.isMainFrame,
+              message.frameInfo.securityOrigin.protocol == "https",
               message.frameInfo.securityOrigin.host == "store.steampowered.com",
               let body = message.body as? [String: Any] else { return (nil, "refused") }
         if let link = body["open"] as? String {
@@ -462,6 +481,10 @@ private final class StoreCompatHandler: NSObject, WKScriptMessageHandlerWithRepl
         }
         if let appID = (body["playMac"] as? NSNumber)?.intValue, appID > 0 {
             MacBuildHandoff.playMacBuild(appID: appID)
+            return (nil, nil)
+        }
+        if let appID = (body["companion"] as? NSNumber)?.intValue, appID > 0 {
+            CompanionHandoff.open(appID: appID)
             return (nil, nil)
         }
         guard Preferences.compatibilityStrip else { return (#"{"off":true}"#, nil) }

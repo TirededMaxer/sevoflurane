@@ -4,9 +4,8 @@ import Foundation
 /// mirroring, base64 envelopes carrying the view type, rejection objects
 /// never stringified, callbacks routed per page.
 nonisolated enum BridgeJS {
-    /// SharedConnection — the protobuf transport the UI gets its real data
-    /// from — passes ArrayBuffers, which JSON drops silently. Both sides
-    /// translate binary to base64 envelopes instead.
+    /// Base64 envelopes for binary: SharedConnection, the UI's protobuf
+    /// transport, passes ArrayBuffers, which JSON drops silently.
     static let binaryCodec = #"""
     (() => {
       const b64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]); return btoa(s); };
@@ -130,8 +129,9 @@ nonisolated enum BridgeJS {
          with an evaluate per frame wedges steamwebhelper. */
       const relay = new WebSocket('ws://127.0.0.1:%RELAY_PORT%');
       relay.binaryType = 'arraybuffer';
-      /* The bridge takes a socket as its relay on this first message. */
-      relay.onopen = () => relay.send(JSON.stringify({ type: 'hello' }));
+      /* The bridge takes a socket as its relay on this first message, and
+         only with the key this launch of the app put here. */
+      relay.onopen = () => relay.send(JSON.stringify({ type: 'hello', key: '%RELAY_KEY%' }));
       window.__sevoRelay = relay;
       const socks = window.__sevoTunnels = {};
       const ctl = (o) => { if (relay.readyState === 1) relay.send(JSON.stringify(o)); };

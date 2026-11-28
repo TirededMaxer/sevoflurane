@@ -12,10 +12,8 @@ nonisolated enum SevoExit {
 }
 
 nonisolated enum Sevo {
-    /// The version of the app this executable shipped in (`Sevoflurane.app/
-    /// Contents/Helpers/sevo`) as a person reads it, "1.0 beta 1 (1)", which
-    /// is what a bug report should name; a copy run from outside an app
-    /// bundle says so.
+    /// The containing app's version as a person reads it, "1.0 beta 1 (1)";
+    /// "development build" outside an app bundle.
     static let version: String = {
         guard let info = appInfo(), let marketing = info["CFBundleShortVersionString"] as? String
         else { return "development build" }
@@ -55,11 +53,9 @@ nonisolated enum Sevo {
     }
 }
 
-/// Talks to the supervision daemon's control endpoint (loopback :8764), which
-/// also proxies the app's own verbs. `nil` from `get` means supervision is not
-/// running — `sevo client start` brings it up, and `--no-app` drives
-/// ``ClientLifecycle`` directly for debugging. Every request carries
-/// ``ControlToken``, which both ports require.
+/// Talks to the daemon's control endpoint, which also proxies the app's verbs;
+/// `nil` means supervision is not running. Every request carries
+/// ``ControlToken``.
 nonisolated enum AppControl {
     static func get(_ path: String, timeout: TimeInterval = 3) async -> Data? {
         await request(path, method: "GET", timeout: timeout)
@@ -101,6 +97,19 @@ nonisolated enum AppControl {
         return (http.statusCode, data)
     }
 
+    /// A GET whose status matters; nil when the daemon did not answer at all.
+    static func getReply(_ path: String, timeout: TimeInterval = 10) async -> (status: Int, body: Data)? {
+        guard let url = URL(string: "http://127.0.0.1:\(BridgePorts.control)\(path)") else {
+            return nil
+        }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = timeout
+        ControlToken.authorize(&request)
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              let http = response as? HTTPURLResponse else { return nil }
+        return (http.statusCode, data)
+    }
+
     private static func request(
         _ path: String, method: String, timeout: TimeInterval,
     ) async -> Data? {
@@ -119,10 +128,8 @@ nonisolated enum AppControl {
         return data
     }
 
-    /// The app's own link port, for the verbs only the app can serve. The
-    /// daemon's control port cannot proxy these when the reason they are
-    /// needed is that the daemon will not launch, so they go straight to the
-    /// app. `nil` when no app is running to answer.
+    /// A POST to the app's own link port, for verbs needed while the daemon is
+    /// down; `nil` when no app answers.
     static func appLinkPost(
         _ path: String, timeout: TimeInterval = 60,
     ) async -> (status: Int, body: Data)? {
@@ -155,11 +162,8 @@ nonisolated enum AppControl {
         return (http.statusCode, data)
     }
 
-    /// Whether the app process is answering its own link port, regardless of
-    /// whether the daemon still holds its attachment. A detached-but-alive app
-    /// — the window after a daemon rebuild, before the app re-posts its facts —
-    /// answers here while the daemon's `/status` reports it gone. Any HTTP
-    /// reply is proof of life; the `/game/window` read is side-effect-free.
+    /// Whether the app answers its own link port, attached or not; any HTTP
+    /// reply counts, and `/game/window` has no side effects.
     static func appIsAlive(timeout: TimeInterval = 2) async -> Bool {
         guard let url = URL(string: "http://127.0.0.1:\(BridgePorts.appLink)/game/window") else {
             return false
@@ -188,15 +192,29 @@ nonisolated enum AppControl {
     }
 }
 
-/// One-shot JavaScript evaluation against the bottled client's
-/// `SharedJSContext` — the same channel the bridge uses, opened fresh per
-/// invocation. Works whether or not the app is running; only needs the
-/// client's CDP port.
+/// One-shot JavaScript in the bottled client's `SharedJSContext` over CDP;
+/// needs no app.
 nonisolated enum SteamJS {
+    /// How long one evaluation may take: a client whose main thread is wedged
+    /// keeps its socket open and never answers a promise.
+    static let timeout: Duration = .seconds(30)
+
     static func eval(_ expression: String) async throws -> String? {
         let client = CDPClient(onPush: { _ in })
-        try await client.connect(port: BridgePorts.cdp)
-        return try await client.evaluate(expression)
+        do {
+            let value = try await withDeadline(timeout) {
+                try await client.connect(port: BridgePorts.cdp)
+                return try await client.evaluate(expression)
+            }
+            await client.disconnect()
+            return value
+        } catch is DeadlineExceeded {
+            await client.disconnect()
+            throw CDPClient.Failure.unanswered("no answer within \(timeout.components.seconds) s")
+        } catch {
+            await client.disconnect()
+            throw error
+        }
     }
 }
 

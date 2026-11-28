@@ -10,10 +10,15 @@ sessions recorded by Sevoflurane when players opt in to **Share run statistics**
 Shared runs include the engine, renderer, hardware, resolution, gameplay frame
 rate and how the session ended; the database uses these to calculate its verdicts.
 
-To contribute, enable **Settings › General › Community › Share run statistics**
+To contribute, enable **Settings › General › Privacy › Share run statistics**
 and play. Games appear as players share their runs.
 
 <p align="center"><a href="https://kagerou.glass/sevoflurane/games/"><img src=".github/compatibility.svg" alt="Find your game — community compatibility database" width="360" height="80"></a></p>
+
+One app plays through another: subscribe to **Wallpaper Engine** wallpapers on
+its Workshop, and [Phosphene](https://kagerou.glass/phosphene/?from=sevoflurane),
+free from the same developer, finds them and plays them as your Mac's wallpaper.
+Its page says so, Play opens the Workshop and offers Phosphene, and the Mac filter keeps it.
 
 ## Mac or Windows, per game
 
@@ -93,7 +98,7 @@ restarts.
 
 ## Reporting a problem
 
-**Settings › About › Save Diagnostics…** saves a ZIP containing logs,
+**Settings › About › Save Diagnostics** saves a ZIP containing logs,
 a `sevo doctor` report, engine details, Steam's own logs and recent crash
 reports. Your account name, home folder paths, the Mac's name and Steam ids are
 taken out of every file in it; look through it before sharing all the same.
@@ -108,8 +113,8 @@ again" turns the question off.
 The main logs are `~/Library/Logs/Sevoflurane.log` and
 `~/Library/Logs/Sevoflurane-wine.log`. The Wine log always records errors and
 exceptions, so a game that exits on its own still leaves a trail. Settings ›
-Diagnostics sets how much a run records, and Settings › Engine › *Log every
-library a game loads* adds each library load when that is not enough.
+Diagnostics sets how much a run records, and its *Log every library a game
+loads* switch adds each library load when that is not enough.
 `sevo runs` lists what every launch ran on and how it ended, and the Reports
 window shows the same records with what each crash left behind.
 
@@ -155,8 +160,10 @@ sevo run PROGRAM [ARGS]
 sevo debug on|off|status
 sevo streamer on|off|status
 sevo sync sweep [--json]
+sevo steam audit [--bundle FOLDER] [--json]
 sevo eval 'JS'
 sevo cdp 'JS' [TARGET]
+sevo control [--post] /PATH
 sevo benchmark
 sevo logs [--tail N] [-f] [--wine]
 ```
@@ -165,6 +172,10 @@ sevo logs [--tail N] [-f] [--wine]
 `sevo sync sweep` asks msync+ to wake threads left asleep on an object that is
 available, such as steam.exe's main thread after a game exited while it set
 something the client waits on, and names the object and who shares it.
+`sevo steam audit` reads a Steam client's `steamui` files, the bottle's own or
+the folder `--bundle` names, and lists every part of Steam's interface that
+Sevoflurane depends on and that client lacks or has changed; it exits 1 when
+one is missing, and starts nothing.
 `sevo diag save` writes the report, with Steam's own bootstrap, connection,
 webhelper, game-process and console logs from the bottle; `--no-steam-logs`
 leaves them out. `sevo perf compare` reports whether a setting change measurably
@@ -177,9 +188,13 @@ client. When the app is running, client lifecycle commands go through
 its supervisor.
 
 `sevo`, the app and its helper talk over loopback ports that answer only your
-macOS account: each request carries a token kept in
+macOS account: each request is signed with a token kept in
 `~/Library/Application Support/Sevoflurane/Control/token`, readable by you
-alone. Another account on the same Mac cannot drive the bottle.
+alone, and Steam's pages reach the app with a secret made at each launch.
+Another account on the same Mac cannot drive the app or its helper. The Steam
+client's own debugging port (`8765`) is Chromium's and takes no credential, so
+on a Mac shared with accounts you do not trust, Steam itself is reachable by
+them while it runs.
 `sevo engine use` and the MCP `engine_use` tool take CrossOver or the name of
 an engine folder inside Sevoflurane's `Engines` folder, nothing outside it.
 
@@ -402,8 +417,8 @@ runs on CrossOver.
   and Keep in Dock. The renderers offered are the ones the machine can run:
   D3DMetal appears on Dormison once a toolkit is added, and a game already
   pinned to it keeps its pin.
-- Quick Launch programs beside your games, with Show in Finder and Remove.
-  Add Windows Game… opens a file picker.
+- Quick Launch programs beside your games, with Rename…, Show in Finder and
+  Remove. Add Windows Game… opens a file picker.
 - A health card that names what's wrong with the client and offers the fix.
 - A card when macOS has not approved the background helper yet.
 - A notice naming the program causing unusually high system load, shown only
@@ -420,8 +435,19 @@ runs on CrossOver.
 
 - **(Dormison)** Every game is its own app to macOS: its own Dock tile, name
   and icon, and Game Mode when it is frontmost and full screen.
-- **(Dormison)** Keep in Dock, or drag a game from the menu bar onto the Dock,
-  to keep its tile there. A click on it starts the game.
+- **(Dormison)** Keep in Dock (a game's menu, or Settings › Games › Keep in
+  Dock), or drag a game from the menu bar onto the Dock, to keep its tile
+  there. A click on it starts the game, or brings it forward when it is
+  running. While a game runs, the Dock's own Options menu on its tile offers
+  Keep in Dock too.
+- **(Dormison)** A kept tile has a menu of its own while the game is not
+  running: Play, Play with a renderer, Game Settings…; a HoYoverse game's tile
+  shows "update" when a newer build is out and a progress bar while it
+  downloads.
+- **(Dormison)** Settings › General › Games folder in the Dock keeps a folder
+  of every game that has run beside the Dock's other folders: each game under
+  its own icon, the last played on top. Spotlight finds the games by name as
+  well.
 - **(Dormison)** Full-screen and fixed-size games run in resizable windows at
   their own resolution.
 - **(Dormison)** Upscaling with Lanczos, MetalFX, Anime4K or CuNNy, plus a
@@ -451,7 +477,10 @@ runs on CrossOver.
   processes whole before Steam is told, so a stop you asked for leaves no
   "quit unexpectedly" dialog or crash report behind.
 - NW.js games, including RPG Maker MV and MZ, run on a macOS runtime with
-  Steam playtime and achievements.
+  Steam playtime and achievements. A detected NW.js game runs this way by
+  default, from the launch after its runtime is fetched; a game that keeps
+  progress in Steam Cloud through greenworks stays in Wine, and
+  `sevo app config <id> runner wine` sends any game back.
 - A game Steam sells for macOS can hand its Mac version to Valve's Steam for
   Mac, which opens its install page where the game is not installed yet. Set
   per game in Settings › Games or the game's menu in the menu bar; the compat
@@ -473,9 +502,10 @@ runs on CrossOver.
 - When your account signs in on another computer or in Steam for Mac, Steam
   here signs out: a notification and the menu bar say so and offer
   Reconnect, and a session Steam for Mac took comes back when it quits.
-- Discord shows "Playing <game>" under the game's own Discord entry. Games
-  with their own Discord support publish their own status through a relay in
-  the bottle **(Dormison)**. Two switches in Settings › General.
+- Discord shows "Playing <game>" under the game's own Discord entry, or, for
+  a game Discord's database lacks, under its own name with its Steam box art.
+  Games with their own Discord support publish their own status through a
+  relay in the bottle **(Dormison)**. Two switches in Settings › General.
 
 ### Windows programs outside Steam
 
@@ -487,6 +517,10 @@ runs on CrossOver.
   installer wrote.
 - Quick Launch programs play like Steam games: per-game settings, Dock tile,
   run records and reports.
+- Steam's own file pickers — Browse… in Add a Non-Steam Game, Set Custom
+  Artwork, a custom icon, a library or backup folder — and the community's
+  uploads (your avatar, a profile background) open the Mac's panel. Add
+  desktop shortcut puts an alias of the game's own bundle on the Desktop.
 - Quick Launch programs are listed in Steam's library as non-Steam games, so
   Big Picture, Steam Input and the overlay reach them, and a start from there
   keeps their settings, Dock tile and run records. Show in Steam's Library, in
@@ -515,7 +549,7 @@ it. Every row has a one-line summary and an (i) for the full explanation.
   built-in table plus the community database's signed list, curated from
   "plays with fixes" reports) is applied by itself at a game's first launch
   where the game has no value of its own, announced with an Undo; the settings
-  it set say "Set by the fix list" with their undo. Engine › Apply known fixes
+  it set say "Set by a known fix" with their undo. Engine › Apply known fixes
   automatically turns it off.
 - **Storage**, **Recovery**, **Diagnostics**: below.
 - **About**: version, links, Acknowledgements for every third-party component
@@ -553,7 +587,12 @@ Environment at its next launch, `PROTON_USE_WINED3D` and
 - macOS asks you to approve the helper on first run (System Settings ›
   General › Login Items & Extensions). Without it Steam cannot start, and the
   app says so.
-
+- Steam hidden costs about 5% of one processor core and 3 GB of memory: the
+  Wine client and its CEF processes keep running so a game can start at once,
+  while the Steam page WebKit shows is only drawn when a window is on screen.
+  Measured with Steam idle for two days on an M1 Max and an M3 Pro. A hot
+  laptop with Steam hidden is a bug; send `sevo diag save` and the Process
+  Monitor's view.
 - Under load (other apps' processor time, memory pressure, temperature, Low
   Power Mode) the helper waits two to three times as long before calling
   Steam hung, and logs why.
@@ -562,16 +601,22 @@ Environment at its next launch, `PROTON_USE_WINED3D` and
 - A Steam client stuck on its main thread is caught by three questions only
   that thread answers, asked every 30 seconds; a stall gets an msync+
   lost-wake sweep before anything restarts it (a thread a game's exit left
-  asleep is woken in place), is sampled to `~/Library/Logs` so the wait can
-  be named, and a restart that itself stalls is freed by force-quitting the
-  client.
-- **Settings › Recovery**: restart or force-quit Steam, cancel stuck menus,
-  repair the helper or the bottle, reinstall the shader compiler, restart
-  Windows, clear the shader cache, rebuild Steam's environment (keeps games and
-  saves).
+  asleep is woken in place), and a restart that itself stalls is freed by
+  force-quitting the client.
+- Before a client that stopped answering is restarted (on its main thread,
+  or on its DevTools port), `steam.exe` and its web helpers are sampled, and
+  the samples (gzip), the end of the Wine log and the dumps Steam wrote
+  meanwhile go to a folder of their own in
+  `~/Library/Logs/Sevoflurane-stuck-steam`, so the wait can be named. The
+  event log names a known fault found in that log. One episode keeps at most
+  32 MB and all of them 128 MB, the oldest removed first.
+- **Settings › Recovery**: restart or force quit Steam, dismiss stuck menus,
+  repair the helper or Steam's installation, install the shader compiler
+  again, restart Windows, clear the shader cache, rebuild the bottle (keeps
+  games and saves), open Wine configuration.
 - **Common problems**: a built-in guide from the error you see (missing DLL,
   black screen, boxes for text, ignored mod, black intro video, menu freeze,
-  helper that won't start) to its fix.
+  helper that won't start); each row opens the setting that fixes it.
 
 ### Community game database
 
@@ -580,7 +625,7 @@ usage, crash or game-report submission client. Diagnostics remain local.
 
 ### Diagnostics
 
-- Three recording levels. Always: run record, frame-time trace, event log,
+- Three recording levels. Standard: run record, frame-time trace, event log,
   Wine errors, a report after a crash. Diagnostics adds exceptions, renderer
   logs and a report after every run. Everything adds library loads, graphics
   logs, minidumps and host samples, for one game.

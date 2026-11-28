@@ -1,0 +1,71 @@
+import Foundation
+
+/// The engine's word that a decoder was fed and produced nothing: a
+/// `… ERROR WINE wg_transform.c:…: transform 0x… decoded none of N buffers
+/// (video/x-h264 -> video/x-raw)` line, which dormison r9+ writes once per
+/// transform when its input runs dry, at a flush and at its end. It is how a
+/// game stuck on a blank video looks from outside.
+///
+/// GStreamer's line starts with its running clock, then the Unix pid that the
+/// engine's `sevo:run` lines name.
+nonisolated enum VideoStarvation {
+    struct Starved: Equatable, Sendable {
+        var pid: Int
+        var buffers: Int
+        /// GStreamer's type name, `video/x-h264`.
+        var input: String
+        var output: String
+
+        var isVideo: Bool { input.hasPrefix("video/") }
+    }
+
+    static func all(in text: String) -> [Starved] {
+        text.split(whereSeparator: \.isNewline).compactMap { line in
+            guard line.contains(marker), let match = line.firstMatch(of: pattern) else { return nil }
+            let fields = line.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)
+            guard fields.count >= 2, let pid = Int(fields[1]), let buffers = Int(match.output.1) else { return nil }
+            return Starved(pid: pid, buffers: buffers, input: String(match.output.2), output: String(match.output.3))
+        }
+    }
+
+    /// The first video stream one of `pids` decoded nothing from.
+    static func video(forProcesses pids: Set<Int>, in text: String) -> Starved? {
+        all(in: text).first { $0.isVideo && pids.contains($0.pid) }
+    }
+
+    /// What a run of `appID` keeps when one of its processes (by the engine's
+    /// `sevo:run` lines) decoded nothing from a video.
+    static func video(forApp appID: Int, in lines: String, bottle: String = SteamBottle.name) -> RunRecord.Video? {
+        guard let starved = video(forProcesses: WineProvenance.processes(forApp: appID, in: lines), in: lines)
+        else { return nil }
+        return RunRecord.Video(
+            buffers: starved.buffers, stream: starved.input,
+            decoding: GameConfig.videoDecoding(bottle: bottle, game: appID).value.rawValue,
+        )
+    }
+
+    /// The cheap test before the pattern.
+    static let marker = "decoded none of"
+
+    private nonisolated(unsafe) static let pattern = /transform \S+ decoded none of (\d+) buffers \((\S+) -> (\S+)\)/
+}
+
+/// Whether a run whose video decoded nothing earns the offer of the other
+/// decoder (hardware or software).
+nonisolated enum VideoDecodingDiagnosis {
+    struct Suggestion: Equatable, Sendable {
+        let video: RunRecord.Video
+        let current: VideoDecoding
+
+        var offered: VideoDecoding { current.other }
+    }
+
+    /// The suggestion for `record`, or nil when its videos decoded or the
+    /// game's decoding has changed since the run.
+    ///
+    /// - Parameter current: The game's video decoding as it resolves now.
+    static func suggestion(for record: RunRecord, current: VideoDecoding) -> Suggestion? {
+        guard let video = record.video, video.decoding == current.rawValue else { return nil }
+        return Suggestion(video: video, current: current)
+    }
+}

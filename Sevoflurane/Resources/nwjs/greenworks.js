@@ -1,10 +1,5 @@
-// greenworks, answered from outside the bottle.
-//
-// The game is running in native macOS NW.js; its Steamworks connection lives
-// in sevo-steamstub.exe, still inside the wine prefix. This module presents
-// greenworks' API and forwards each call to the stub over loopback.
-//
-// preload.js installs it as the answer to every require of greenworks.
+// greenworks' API for a game in native macOS NW.js, forwarded over loopback
+// to sevo-steamstub.exe inside the wine prefix. preload.js installs it.
 
 'use strict';
 
@@ -66,21 +61,26 @@ const channel = {
     const socket = net.connect(port(), '127.0.0.1');
     this.socket = socket;
     socket.on('connect', () => {
+      if (socket !== this.socket) return;
       socket.pause();
       const fd = socket._handle && socket._handle.fd;
       if (typeof fd !== 'number' || fd < 0) {
         log('the socket exposes no descriptor; Steam calls will report failure');
-        socket.destroy();
+        this.reject();
         return;
       }
       this.fd = fd;
       this.connected = true;
       log('connected to the stub on port ' + port());
+      // A reconnect after the game initialized Steamworks: the stub holds no
+      // session for this connection until it is asked again.
+      if (state.ready && !handshake()) return;
       greenworks.emit('steam-servers-connected');
     });
-    socket.on('error', () => this.drop());
-    socket.on('close', () => this.drop());
-    // The stub outlives nothing: let the game exit whenever it likes.
+    // Events of a socket this channel already let go of change nothing.
+    socket.on('error', () => { if (socket === this.socket) this.drop(); });
+    socket.on('close', () => { if (socket === this.socket) this.drop(); });
+    // The open socket never keeps the game's process alive: it exits whenever it likes.
     socket.unref();
   },
 
@@ -96,16 +96,20 @@ const channel = {
     if (socket) socket.destroy();
   },
 
+  // Lets go of the socket and dials again. A connection that was up starts a
+  // fresh round of attempts: one failed request must not end Steam for the run.
   drop() {
+    const socket = this.socket;
     const wasConnected = this.connected;
     this.connected = false;
     this.fd = -1;
     this.socket = null;
     this.rx = '';
+    if (socket) socket.destroy();
     if (wasConnected) {
-      log('the stub closed the connection');
+      log('lost the connection to the stub; dialing again');
       greenworks.emit('steam-servers-disconnected');
-      return;
+      this.attempts = 0;
     }
     if (this.attempts < CONNECT_ATTEMPTS) setTimeout(() => this.connect(), CONNECT_RETRY_MS).unref();
   },
@@ -268,17 +272,12 @@ function relay(message, errorCallback, onSuccess) {
   });
 }
 
-greenworks.initAPI = function () {
-  if (state.ready) return true;
-  if (!channel.connected) {
-    channel.connect();
-    return false;
-  }
+// The stub's init handshake on the open channel, which also checks the stub
+// holds this game: a second game on the default port reaches the first one's
+// stub, and unlocking into it would credit the wrong game.
+function handshake() {
   const reply = ask({ op: 'init' });
   if (!reply.ok) return false;
-  // Every game dials the same default port, so a second game running at once
-  // reaches the first one's stub, whose Steamworks connection is holding a
-  // different app. Unlocking into it would credit the wrong game.
   const expected = parseInt(process.env.SEVO_STEAM_APPID, 10);
   if (expected > 0 && reply.appId !== expected) {
     log('the stub on port ' + port() + ' holds app ' + reply.appId + ', not ' + expected + '; refusing it');
@@ -290,6 +289,16 @@ greenworks.initAPI = function () {
   state.appId = reply.appId || 0;
   state.language = reply.language || '';
   state.personaName = reply.personaName || '';
+  return true;
+}
+
+greenworks.initAPI = function () {
+  if (state.ready) return true;
+  if (!channel.connected) {
+    channel.connect();
+    return false;
+  }
+  if (!handshake()) return false;
   log('Steamworks ready for app ' + state.appId + ' as ' + state.personaName);
   return true;
 };
@@ -412,9 +421,14 @@ greenworks.FloatingGamepadTextInputMode = { SingleLine: 0, MultipleLines: 1, Ema
 // Steam Cloud writes must reach Steam's own cloud directory or the save is
 // lost, and the bridge carries no file transport. A game that stores progress
 // through these belongs on the wine runner.
-['saveTextToFile', 'saveFilesToCloud', 'fileShare'].forEach((name) => {
+// Each takes its error callback at a fixed position, after the success one:
+// a call that passes only a success callback must not hear back as a success.
+//   saveTextToFile(fileName, content, success, error)
+//   saveFilesToCloud(files, success, error)
+//   fileShare(file, success, error)
+[['saveTextToFile', 3], ['saveFilesToCloud', 2], ['fileShare', 2]].forEach(([name, errorAt]) => {
   greenworks[name] = function () {
-    const errorCallback = arguments[arguments.length - 1];
+    const errorCallback = arguments[errorAt];
     unsupported(name, typeof errorCallback === 'function' ? errorCallback : null);
   };
 });
@@ -488,4 +502,18 @@ try { process.versions.greenworks = greenworks._version; } catch (e) { /* frozen
 // page does, so the channel is up by the time the game asks for it.
 channel.connect();
 
-module.exports = greenworks;
+// Unbridged API (workshop, DLC, auth tickets, lobbies) answers with a logging
+// no-op, since a missing property would throw at boot. Only lower-camel-case
+// names; symbols, `_private`, `then` and `default` read as absent.
+const NOT_API = new Set(['then', 'toJSON', 'inspect', 'default', 'constructor']);
+module.exports = new Proxy(greenworks, {
+  get(target, key, receiver) {
+    if (typeof key !== 'string' || key in target || NOT_API.has(key)
+        || !/^[a-z][A-Za-z0-9]*$/.test(key)) {
+      return Reflect.get(target, key, receiver);
+    }
+    return function () {
+      log(key + ' is not carried across the bridge');
+    };
+  },
+});

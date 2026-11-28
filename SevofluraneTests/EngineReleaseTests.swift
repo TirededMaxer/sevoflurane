@@ -21,7 +21,7 @@ struct EngineReleaseTests {
         #expect(Engine.managed(version: "dormison-b2").keepsSDLBus)
         #expect(Engine.managed(version: "dormison-b2-dev").keepsSDLBus)
         #expect(!Engine.managed(version: "custom").keepsSDLBus)
-        #expect(!Engine.crossover.keepsSDLBus)
-        #expect(!Engine.crossoverPreview.keepsSDLBus)
+        #expect(Engine.crossover.keepsSDLBus)
+        #expect(Engine.crossoverPreview.keepsSDLBus)
     }
 }

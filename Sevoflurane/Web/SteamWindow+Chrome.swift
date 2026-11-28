@@ -21,17 +21,14 @@ extension SteamWindow {
             window.hasShadow = true
             window.level = .popUpMenu
             webView.underPageBackgroundColor = .clear
-            // Menus stay ordered-in for their whole life, invisible at alpha
-            // 0 — see `hide()`. Ordering in at realize time (adoption) means
-            // even a menu's first show has no page-visibility gap, and
-            // `hidesOnDeactivate` would order out and reopen the gap; Steam
-            // dismisses menus on deactivation itself.
+            // Menus stay ordered in at alpha 0 for life (see `hide()`);
+            // `hidesOnDeactivate` would order them out, and Steam dismisses
+            // menus on deactivation itself.
             window.hidesOnDeactivate = false
             window.alphaValue = 0
             window.ignoresMouseEvents = true
         case .keyboard:
-            // The keyboard floats over whatever is being typed into and stays
-            // up while another app is frontmost.
+            // Floats over the field being typed into, whatever app is in front.
             window.isOpaque = false
             window.backgroundColor = .clear
             window.hasShadow = true
@@ -75,12 +72,9 @@ extension SteamWindow {
     /// A popup that carries its own header: the macOS title bar is
     /// transparent, and the title follows the page's.
     private func applyPopupChrome(to window: NSWindow) {
-        // Steam names its own popups through the document title —
-        // "Friends List", or the name of whoever a chat window is with.
-        // The page's own header is the title bar (see
-        // `SteamWindowRole.hasPopupChrome`), so the macOS one is
-        // transparent and titleless; the title is kept for Mission
-        // Control and the Window menu.
+        // The page's header is the title bar; the document title ("Friends
+        // List", a chat partner's name) is kept for Mission Control and the
+        // Window menu.
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none

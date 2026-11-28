@@ -4,9 +4,8 @@ import os
 extension SteamBridge {
     // MARK: - Page sessions
 
-    /// A connection becomes a page on its first message, the shim's hello.
-    /// A handshake the gate refused sends nothing and closes, so it never
-    /// takes ``newestPage`` from the live page.
+    /// A connection becomes a page on its first message, the shim's hello, so
+    /// a handshake the gate refused never takes ``newestPage``.
     func attachPage(_ ws: WSConnection, queue: DispatchQueue) {
         let id = ObjectIdentifier(ws)
         let stream = Self.messages(of: ws, on: queue)
@@ -43,30 +42,34 @@ extension SteamBridge {
         log(.bridge, "page connected (\(pages.count) total)")
 
         session.tasks.append(Task { [weak self] in
-            // Tunnel commands carry a byte stream, so they leave in arrival
-            // order on one worker rather than as free-floating tasks.
+            // Tunnel commands carry a byte stream, so one worker keeps order.
             for await raw in tunnelStream {
                 await self?.relaySend(raw, from: id)
             }
         })
     }
 
-    /// The first message a page or the relay sends once its socket opens.
     nonisolated static func isHello(_ raw: String) -> Bool {
         jsonObject(raw)?["type"] as? String == "hello"
     }
 
-    /// A page whose calls have nowhere to go is closed at once: the shim
-    /// reconnects a second after close, and by then the supervisor may have
-    /// the client back.
+    /// The relay script's hello: it carries the key the bridge templated into
+    /// the script, since nothing else tells the client's socket from any
+    /// other local process's.
+    nonisolated static func isRelayHello(_ raw: String, key: String = LoopbackSession.relayKey) -> Bool {
+        guard let message = jsonObject(raw), message["type"] as? String == "hello" else { return false }
+        return ControlToken.matches(message["key"] as? String, expected: key)
+    }
+
+    /// Closes a page whose calls have nowhere to go; the shim reconnects a
+    /// second later, when the client may be back.
     private func closeUnlessClientReachable(_ ws: WSConnection) async {
         guard await (try? ensureCDP()) == nil else { return }
         ws.close()
     }
 
-    /// The session is looked up rather than captured: `PageSession` lives in
-    /// the actor's region, and a consumer task may not carry a reference to
-    /// it across the isolation boundary.
+    /// Looks the session up by id: `PageSession` lives in the actor's region
+    /// and may not cross the isolation boundary.
     private func handlePageMessage(_ raw: String, id: ObjectIdentifier) {
         guard let session = pages[id], let request = Self.jsonObject(raw) else { return }
         let cmd = request["cmd"] as? String ?? ""
@@ -79,8 +82,7 @@ extension SteamBridge {
                let continuation = evalPending.removeValue(forKey: eid) {
                 evalTimeouts.removeValue(forKey: eid)?.cancel()
                 evalPage.removeValue(forKey: eid)
-                // The shim's `v` is already JSON text (it stringifies before
-                // sending); re-encoding it here would double-escape.
+                // `v` is already JSON text; re-encoding would double-escape.
                 continuation.resume(returning: (
                     ok: request["ok"] as? Bool ?? false,
                     v: request["v"] as? String ?? "null",
@@ -88,8 +90,7 @@ extension SteamBridge {
             }
             return
         }
-        // Every other command runs on its own task: a SteamClient call that
-        // never settles must not stall the ones behind it.
+        // Its own task, so a call that never settles stalls nothing else.
         Task { await self.dispatch(request, ws: session.ws, id: id) }
     }
 
@@ -132,8 +133,7 @@ extension SteamBridge {
                 return
             }
         } catch {
-            // A client on its way out refuses every call the page still
-            // makes, a dozen in a second: said once per closing.
+            // A closing client refuses a dozen calls a second: log it once.
             let closing = "\(error)" == "closed"
             if !closing || !saidClientIsClosing {
                 log(
@@ -145,8 +145,8 @@ extension SteamBridge {
             }
             saidClientIsClosing = closing
             if cmd == "sc", let rid = request["id"] as? Int {
-                // The shim's promise must settle: a call that timed out or
-                // lost its connection rejects there like a Steam error does.
+                // The shim's promise must settle, so it rejects like a Steam
+                // error.
                 ws.send(text: Self.resultReply(rid: rid, outcome: [
                     "ok": false, "e": ["__sevoErr": "Error", "message": "\(error)"],
                 ]))
@@ -165,18 +165,16 @@ extension SteamBridge {
         return reply
     }
 
-    /// How long a forwarded `SteamClient` call may wait for the client's
-    /// reply. Generous, because some calls settle only when Steam has
-    /// finished a job of its own; the page's promise rejects after this.
+    /// How long a forwarded `SteamClient` call may wait; some settle only
+    /// after a Steam job finishes.
     static let forwardBudget: Duration = .seconds(120)
 
     /// Replays one shim call against the real SharedJSContext.
     ///
-    /// Function arguments arrive as `{"__sevoCb": id}` markers; they are
-    /// rebuilt on the far side as real functions that push through the
-    /// `__sevo` binding, so Steam's own callbacks stream back to the page
-    /// that registered them. A registration's handle is retained in
-    /// `__sevoRet` so ``unregister(_:cdp:)`` can find it.
+    /// Function arguments arrive as `{"__sevoCb": id}` markers and are rebuilt
+    /// as functions that push through the `__sevo` binding to the page that
+    /// registered them. A registration's handle is retained in `__sevoRet`
+    /// for ``unregister(_:cdp:)``.
     private func forwardSteamClient(
         _ request: [String: Any],
         ws: WSConnection,
@@ -201,16 +199,16 @@ extension SteamBridge {
             ws.send(text: Self.resultReply(rid: rid, outcome: ["ok": true, "v": NSNull()]))
             return
         }
-        if path == "SteamClient.Apps.RunGame" {
-            // The one choke point every launch funnels through — menu bar,
-            // the library's Play button, steam://run. Reconcile the renderer
-            // tree here, before the call reaches Steam, so a version or
-            // renderer change made in Settings takes effect on this launch
-            // whatever started it, with no race against the game's DLL load.
-            // A bounce (msync, engine) can't be applied inline and stays the
-            // launch path's job; only a restage is owed here. The launch is
-            // readied first, since a first launch's fixes can pick the
-            // renderer.
+        if let outcome = await Self.answersOnTheMac(path: path, request: request) {
+            ws.send(text: Self.resultReply(rid: rid, outcome: outcome))
+            return
+        }
+        if path == SteamSurface.Call.runGame.path {
+            // Every launch passes here. Ready the launch first (a first
+            // launch's fixes can pick the renderer), then restage the renderer
+            // tree before Steam sees the call, so a Settings change applies to
+            // this launch without racing the game's DLL load. A bounce (msync,
+            // engine) stays the launch path's job.
             if let launchPreparation, let gameID = (request["args"] as? [Any])?.first {
                 await launchPreparation("\(gameID)")
             }
@@ -223,7 +221,7 @@ extension SteamBridge {
             await adoptLaunchCommand(beforeRunning: request, cdp: cdp)
             onGameLaunch?()
         }
-        if path == "SteamClient.Apps.SetAppLaunchOptions" {
+        if path == SteamSurface.Call.setAppLaunchOptions.path {
             request = await adoptingLaunchCommand(in: request)
         }
         if path == "SteamClient.Apps.TerminateApp",
@@ -241,9 +239,8 @@ extension SteamBridge {
         defer { PerfProbe.bridge.endInterval("SteamClientCall", call) }
         let (argsJS, callbacks) = mintArguments(of: request, owner: id)
         let expr = Self.forwardExpression(path: path, handleJS: handleJS, argsJS: argsJS)
-        // The handle exists before the await: an unregister or a page close
-        // that arrives while the reply is pending finds it, and the reply
-        // then sees whether anyone still wants it.
+        // Registered before the await, so an unregister or page close during
+        // the call finds it.
         registrations[handle] = Registration(owner: id, callbacks: callbacks, state: .pending)
         let raw: String?
         do {
@@ -257,8 +254,7 @@ extension SteamBridge {
             if registrations[handle] != nil, pages[id] != nil {
                 registrations[handle]?.state = .active
             } else {
-                // Unregistered or orphaned while the reply was pending; the
-                // client retained the handle a moment ago, so release it.
+                // Unregistered or orphaned while pending: release it.
                 registrations.removeValue(forKey: handle)
                 _ = try? await cdp.evaluate(Self.remoteUnregister([handle]))
             }
@@ -268,17 +264,40 @@ extension SteamBridge {
         ws.send(text: Self.resultReply(rid: rid, outcome: outcome))
     }
 
-    /// Whether a call is a `RunGame` for a game set to its macOS build, which
-    /// Steam for Mac then has instead of the client (``MacBuildHandoff``).
-    private static func handsOffToSteamForMac(path: String, request: [String: Any]) async -> Bool {
-        guard path == "SteamClient.Apps.RunGame",
-              let appID = (request["args"] as? [Any])?.first.flatMap({ Int("\($0)") }) else { return false }
-        return await MacBuildHandoff.takeRunGame(appID: appID)
+    /// The reply for a call the Mac answers in the client's place: the file
+    /// dialog becomes the Mac's panel, and Add desktop shortcut becomes an
+    /// alias of the game's bundle on the Mac's desktop. `nil` for any other
+    /// call, or a game with no bundle yet.
+    private static func answersOnTheMac(path: String, request: [String: Any]) async -> [String: Any]? {
+        let argument = (request["args"] as? [Any])?.first
+        switch path {
+        case SteamSurface.Call.openFileDialog.path:
+            let options = SteamFileDialogs.Options(argument as? [String: Any] ?? [:])
+            guard let chosen = await SteamFileDialogs.choose(options) else {
+                return ["ok": false, "e": ["result": SteamFileDialogs.cancelledResult, "message": "cancelled"]]
+            }
+            return ["ok": true, "v": chosen]
+        case SteamSurface.Call.createDesktopShortcutForApp.path:
+            guard let appID = argument.flatMap({ Int("\($0)") }),
+                  await DesktopShortcuts.take(appID: appID) else { return nil }
+            return ["ok": true, "v": NSNull()]
+        default:
+            return nil
+        }
     }
 
-    /// Whether `path` names a member of `SteamClient` by dotted identifiers
-    /// alone. The path is spliced into the evaluated expression as source,
-    /// so anything else would be code the page chose to run in the client.
+    /// Whether a `RunGame` goes to Steam for Mac (``MacBuildHandoff``) or a
+    /// companion's partner (``CompanionHandoff``) instead of the client.
+    private static func handsOffToSteamForMac(path: String, request: [String: Any]) async -> Bool {
+        guard path == SteamSurface.Call.runGame.path,
+              let appID = (request["args"] as? [Any])?.first.flatMap({ Int("\($0)") }) else { return false }
+        if await MacBuildHandoff.takeRunGame(appID: appID) { return true }
+        return await CompanionHandoff.takeRunGame(appID: appID)
+    }
+
+    /// Whether `path` is `SteamClient` followed by dotted identifiers only.
+    /// The path is spliced into evaluated source, so anything else would be
+    /// page-chosen code running in the client.
     nonisolated static func isSteamClientPath(_ path: String) -> Bool {
         let parts = path.split(separator: ".", omittingEmptySubsequences: false)
         guard parts.count >= 2, parts[0] == "SteamClient" else { return false }
@@ -293,8 +312,8 @@ extension SteamBridge {
         return isStart(first) && part.unicodeScalars.dropFirst().allSatisfy { isStart($0) || ("0" ... "9").contains($0) }
     }
 
-    /// The call's arguments as JS source, and the callback ids among them,
-    /// each now owned by `owner`.
+    /// The call's arguments as JS source, and its callback ids, now owned by
+    /// `owner`.
     private func mintArguments(
         of request: [String: Any], owner: ObjectIdentifier,
     ) -> (argsJS: [String], callbacks: [String]) {
@@ -315,8 +334,6 @@ extension SteamBridge {
         return (argsJS, callbacks)
     }
 
-    /// The expression that makes one call in SharedJSContext and reports
-    /// its outcome as JSON text.
     private static func forwardExpression(path: String, handleJS: String, argsJS: [String]) -> String {
         let notificationSetup = path == "SteamClient.Notifications.RegisterForNotifications" ? """
         \(BridgeJS.toastSync)
@@ -360,10 +377,8 @@ extension SteamBridge {
         """
     }
 
-    /// Drops a forward that failed or timed out. The client's side of a
-    /// registration may still settle later, so a call that could have
-    /// produced one is marked dropped over there: the reply path releases
-    /// the handle itself when it finds the mark.
+    /// Drops a forward that failed or timed out, marking a possible
+    /// registration dropped in the client so its late reply releases it.
     private func abandonRegistration(_ handle: String, hadCallbacks: Bool, cdp: CDPClient) async {
         if let registration = registrations.removeValue(forKey: handle) {
             for cb in registration.callbacks {
@@ -374,21 +389,16 @@ extension SteamBridge {
         _ = try? await withDeadline(.seconds(5)) { try await cdp.evaluate(Self.remoteUnregister([handle])) }
     }
 
-    /// Releases the client's side of each handle: the retained object is
-    /// unregistered and dropped from `__sevoRet`. A handle the client has
-    /// not retained yet is marked dropped, for the registration's own reply
-    /// path to release.
+    /// Unregisters each retained handle in the client, or marks one not yet
+    /// retained as dropped for its reply path to release.
     private static func remoteUnregister(_ handles: [String]) -> String {
         "\(jsonText(handles) ?? "[]").forEach(r => { const h = (window.__sevoRet||{})[r]; "
             + "delete window.__sevoRet[r]; if (h) h.unregister?.(); "
             + "else (window.__sevoDropped = window.__sevoDropped || new Set()).add(r); }); 'ok'"
     }
 
-    /// Releases registrations on the far side and here: their handles are
-    /// used and dropped from `__sevoRet`, and their callback ids forgotten.
-    /// Without this a page that reloaded, or Steam's own popup that closed,
-    /// would leave its handlers firing into the client for the rest of the
-    /// session.
+    /// Releases registrations in the client and here, so a reloaded page or a
+    /// closed popup stops receiving callbacks.
     private func unregister(_ handles: [String], cdp: CDPClient) async throws {
         var active: [String] = []
         for handle in handles {
@@ -396,8 +406,7 @@ extension SteamBridge {
             for cb in registration.callbacks {
                 callbackOwner.removeValue(forKey: cb)
             }
-            // A pending handle has nothing on the far side yet; removing
-            // the entry is what makes its reply release the handle.
+            // A pending handle is released by its reply once the entry is gone.
             if registration.state == .active { active.append(handle) }
         }
         guard !active.isEmpty else { return }
@@ -419,8 +428,10 @@ extension SteamBridge {
             task.cancel()
         }
         let orphaned = registrations.filter { $0.value.owner == id }.map(\.key)
+        // Bounded like `abandonRegistration`: a wedged client must not keep the
+        // dead page's tunnels open.
         if let cdp, await !cdp.isClosed {
-            try? await unregister(orphaned, cdp: cdp)
+            _ = try? await withDeadline(.seconds(5)) { try await self.unregister(orphaned, cdp: cdp) }
         }
         for handle in orphaned {
             registrations.removeValue(forKey: handle)

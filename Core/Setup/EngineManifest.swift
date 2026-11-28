@@ -1,10 +1,9 @@
 import Foundation
 
-/// The managed-engine version manifest: a static JSON at a URL we control,
-/// pointing at engine tarballs on GitHub Releases.
-/// `dormison/build-macos/publish-engine.sh` writes it, signs it
-/// (`engine.json.sig`, ``EngineSignature``) and uploads both; rollback is
-/// pointing the manifest at the previous entry.
+/// The managed-engine manifest: static JSON pointing at engine tarballs on
+/// GitHub Releases, written and signed (`engine.json.sig`) by
+/// `dormison/build-macos/publish-engine.sh`. Rollback is pointing it at the
+/// previous entry.
 nonisolated struct EngineManifest: Decodable, Sendable {
     struct Release: Decodable, Sendable, Equatable {
         let version: String
@@ -13,11 +12,9 @@ nonisolated struct EngineManifest: Decodable, Sendable {
         let sha256: String
         let sizeBytes: Int64
         let notes: String?
-        /// The manifest this came from carried a valid signature from the
-        /// engine key, so the installer holds the tarball to the same key
-        /// and to the release-asset URL policy. An override manifest (a test
-        /// rig's `file://` one, `sevo engine install --manifest`) is trusted
-        /// as the operator's own and checked by hash alone.
+        /// Whether the manifest verified, which holds the tarball to the same
+        /// key and URL policy. An override manifest (`file://`,
+        /// `sevo engine install --manifest`) is checked by hash alone.
         var fromVerifiedManifest = false
 
         private enum CodingKeys: String, CodingKey {
@@ -30,8 +27,7 @@ nonisolated struct EngineManifest: Decodable, Sendable {
         }
     }
 
-    /// One downloadable version of a renderer (schema 2): named here because
-    /// it was run with the engine the manifest points at.
+    /// A renderer version tested with this engine (schema 2).
     struct ComponentRelease: Decodable, Sendable, Equatable {
         let version: String
         let url: URL
@@ -39,9 +35,8 @@ nonisolated struct EngineManifest: Decodable, Sendable {
         let notes: String?
     }
 
-    /// One downloadable shader package for the presenter's upscaler
-    /// (schema 2, ``ShaderPackages``): what the package's own `package.json`
-    /// says, plus where its tarball is.
+    /// A shader package's `package.json` fields plus its tarball (schema 2,
+    /// ``ShaderPackages``).
     struct ShaderRelease: Decodable, Sendable, Equatable {
         let name: String
         let title: String
@@ -56,6 +51,9 @@ nonisolated struct EngineManifest: Decodable, Sendable {
     }
 
     let schema: Int
+    /// Counts up with every publish; absent before the manifests that carry
+    /// one. An older signed manifest served again is refused by it.
+    let serial: Int?
     private(set) var channels: [String: Release]
     /// Keyed by component (`dxmt`, `dxvk`); absent in schema 1.
     let components: [String: [ComponentRelease]]?
@@ -66,6 +64,7 @@ nonisolated struct EngineManifest: Decodable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case schema
+        case serial
         case channels
         case components
         case shaders
@@ -73,17 +72,60 @@ nonisolated struct EngineManifest: Decodable, Sendable {
 
     static let url = URL(string: "https://github.com/kageroumado/dormison/releases/download/manifest/engine.json")!
 
-    /// Points the installer at another manifest — a `file://` one is how a
-    /// clean machine is validated without publishing anything. Set once at
-    /// process start, same contract as ``ClientLifecycle/log`` — by
-    /// `sevo setup --manifest`, or `SEVO_ENGINE_MANIFEST` in the app.
+    /// Another manifest to install from, such as a `file://` one for testing
+    /// a clean machine. Set once at process start (`sevo setup --manifest`,
+    /// or `SEVO_ENGINE_MANIFEST` in the app), like ``ClientLifecycle/log``.
     nonisolated(unsafe) static var overrideURL: URL?
 
-    /// The engine the feed offers: the manifest's `stable` entry, or the
-    /// reason there is none.
-    func release() throws -> Release {
+    /// The manifest's `stable` entry, or ``NoRelease``; ``NeedsNewerApp``
+    /// when it is for a later version of the app than `appVersion`.
+    func release(appVersion: String? = Self.runningAppVersion) throws -> Release {
         guard let release = channels[Self.releaseKey] else { throw NoRelease() }
+        if let appVersion, AppVersion.isOlder(appVersion, than: release.minAppVersion) {
+            throw NeedsNewerApp(engine: release.version, minimum: release.minAppVersion)
+        }
         return release
+    }
+
+    /// The app this process belongs to: its own bundle, or for `sevo` and the
+    /// helper the bundle they sit in. Nil in a bare build with no bundle.
+    static let runningAppVersion: String? = {
+        if let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String { return version }
+        var folder = (Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0]))
+            .resolvingSymlinksInPath().deletingLastPathComponent()
+        for _ in 0 ..< 4 {
+            let info = NSDictionary(contentsOf: folder.appendingPathComponent("Info.plist"))
+            if let version = info?["CFBundleShortVersionString"] as? String { return version }
+            folder = folder.deletingLastPathComponent()
+        }
+        return nil
+    }()
+
+    /// The release is for a later app, as when it is signed with a key this
+    /// one does not pin.
+    struct NeedsNewerApp: Error, CustomStringConvertible, Equatable {
+        let engine: String
+        let minimum: String
+        var description: String {
+            "Engine \(engine) needs Sevoflurane \(AppVersion.display(minimum)) or later. Update the app first."
+        }
+    }
+
+    /// An older signed manifest than one this Mac has already taken.
+    struct RolledBack: Error, CustomStringConvertible, Equatable {
+        let serial: Int?
+        let highest: Int
+        var description: String {
+            "The engine manifest is older than the one this Mac last read (serial "
+                + "\(serial.map(String.init) ?? "none") after \(highest)); it was not used."
+        }
+    }
+
+    /// Whether a verified manifest's serial follows the highest one taken. A
+    /// manifest with none passes only until the first that has one.
+    static func follows(serial: Int?, highest: Int) -> Bool {
+        guard let serial else { return highest == 0 }
+        return serial >= highest
     }
 
     /// The manifest key the app reads its engine from.
@@ -100,19 +142,16 @@ nonisolated struct EngineManifest: Decodable, Sendable {
         }
     }
 
-    /// The release manifest, verified against ``EngineSignature``'s key
-    /// before it is decoded; a manifest without a valid `engine.json.sig`
-    /// is refused. An explicit or override URL is the operator's own and is
-    /// decoded unverified.
+    /// The release manifest, refused without a valid `engine.json.sig`. An
+    /// explicit or override URL is decoded unverified.
     static func fetch(from url: URL? = nil) async throws -> EngineManifest {
         if let url {
             let data = try await fetchBytes(url)
             return try decode(data)
         }
         if let overrideURL {
-            // The override is test-rig plumbing (a defaults key or env var),
-            // and a rig's stale file:// target must not brick Repair on a
-            // machine that could reach the real manifest fine.
+            // A stale test-rig override must not break Repair, so its
+            // failure falls back to the real manifest.
             do {
                 let data = try await fetchBytes(overrideURL)
                 return try decode(data)
@@ -123,12 +162,21 @@ nonisolated struct EngineManifest: Decodable, Sendable {
         let data = try await fetchBytes(Self.url)
         let signatureFile = try await EngineSignature.fetchSignature(EngineSignature.signatureURL(for: Self.url))
         try EngineSignature.verify(data, signatureFile: signatureFile, subject: Self.url.lastPathComponent)
-        return try decode(data, verified: true)
+        let manifest = try decode(data, verified: true)
+        let highest = Preferences.shared.integer(forKey: serialKey)
+        guard follows(serial: manifest.serial, highest: highest) else {
+            throw RolledBack(serial: manifest.serial, highest: highest)
+        }
+        if let serial = manifest.serial, serial > highest {
+            Preferences.shared.set(serial, forKey: serialKey)
+        }
+        return manifest
     }
 
-    /// The manifest's bytes, or the HTTP status that stood in for them — a
-    /// private release feed answers 404 to anyone not signed in, and the
-    /// status names the problem where a JSON error would not.
+    private static let serialKey = "engineManifestSerial"
+
+    /// The manifest's bytes, or an error naming the HTTP status: a private
+    /// feed answers 404, which a JSON error would hide.
     private static func fetchBytes(_ url: URL) async throws -> Data {
         let (data, response) = try await URLSession.shared.data(from: url)
         if let http = response as? HTTPURLResponse, http.statusCode != 200 {
@@ -151,8 +199,8 @@ nonisolated struct EngineManifest: Decodable, Sendable {
         return manifest
     }
 
-    /// What `publish-engine.sh` checks before it uploads: every problem the
-    /// app would hit installing from this manifest. Empty means publishable.
+    /// Every problem the app would hit installing from this manifest, which
+    /// `publish-engine.sh` checks before uploading. Empty means publishable.
     func problems() -> [String] {
         var problems: [String] = []
         if channels[Self.releaseKey] == nil {
@@ -184,10 +232,9 @@ nonisolated struct EngineManifest: Decodable, Sendable {
                 if release.url.scheme?.lowercased() != "https" {
                     problems.append("components.\(component) \(release.version): url is not https")
                 }
-                // A component payload comes from someone else's release feed,
-                // so its digest is the only thing tying the download to what
-                // was tested — and ``RendererVersions/install(_:from:version:sha256:)``
-                // skips the check entirely when the manifest does not carry one.
+                // A third-party payload is tied to what was tested only by its
+                // digest, and ``RendererVersions/install(_:from:version:sha256:)``
+                // skips the check when there is none.
                 if release.sha256.map({ !Self.isSHA256($0) }) ?? true {
                     problems.append("components.\(component) \(release.version): sha256 is missing or not 64 hex digits")
                 }

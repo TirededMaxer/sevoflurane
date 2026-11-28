@@ -3,17 +3,12 @@ import os
 
 /// Keeps the bottled Steam client alive, in the process that outlives the app.
 ///
-/// The client is healthy only when CDP answers *and* its target list contains
-/// the `SharedJSContext` page — a listening port without that page is the
-/// half-wedged client. On sustained failure the supervisor restarts the
-/// client: graceful `-shutdown`, then `wineserver -k`, then signals, each rung
-/// only for what the previous one left alive. A new client invalidates
-/// CLIENT_SESSION and the transport ports, so recovery ends by reloading the
-/// app's page — the bridge's 302 re-fetches both.
-///
-/// Everything the page owns crosses ``AppLink``. With no app attached the
-/// cycle still runs: the client is kept alive and `sevo` still answers, and
-/// the page half resumes when an app comes back and attaches.
+/// The client is healthy only when CDP answers *and* lists the
+/// `SharedJSContext` page; a port without it is a half-wedged client. A new
+/// client invalidates CLIENT_SESSION and the transport ports, so recovery ends
+/// by reloading the app's page through the bridge's 302. Everything the page
+/// owns crosses ``AppLink``; with no app attached the cycle still keeps the
+/// client alive.
 @MainActor
 final class BottleSupervisor {
     typealias Health = SupervisorHealth
@@ -23,26 +18,24 @@ final class BottleSupervisor {
 
     private(set) var health: Health = .starting
 
-    /// Called whenever the verdict moves, so the attached app's menu bar
-    /// changes with it rather than a poll later.
+    /// Called whenever the verdict moves.
     var onHealthChange: ((Health) -> Void)?
 
-    /// Whether the client has answered at all since this daemon started, or
-    /// since the last quit. Until it has, every failure is the first launch
-    /// still happening.
+    /// Whether the client has answered since this daemon started or last
+    /// quit; until then every failure is the first launch still happening.
     var hasSeenClientUp = false
     /// Whether this boot has looked for a wineserver that answers no one.
     var checkedForStaleServer = false
-    /// The adopted programs whose launch is under way, from the request to
-    /// the spawn. A launch awaits the companion prefix for up to a minute on
-    /// its first run, and every request that arrives meanwhile would
-    /// otherwise make the prefix and start the program again beside it.
+    /// Adopted programs whose launch is under way, from request to spawn, so a
+    /// request meanwhile starts no second copy (a first companion launch takes
+    /// up to a minute).
     var programsStarting: Set<Int> = []
-    /// When each adopted program was last spawned. Until `pgrep` has seen it
-    /// or a minute has passed, a request for it is the extra click: the
-    /// process takes seconds to appear under Rosetta, and two launches in
-    /// that gap made two games and two frame-rate unlockers.
+    /// When each adopted program was last spawned. Until `pgrep` sees it or a
+    /// minute passes, a new request is an extra click: the process takes
+    /// seconds to appear under Rosetta.
     var programsSpawnedAt: [Int: ContinuousClock.Instant] = [:]
+    /// The watch that hands the bottle back its renderer (``watchLaunchRenderer()``).
+    var launchRendererWatch: Task<Void, Never>?
     /// Seconds into a boot before Wine's log is read for "cannot connect":
     /// a launcher that cannot reach its server says so within a few seconds.
     static let staleServerCheckAfter = 12
@@ -52,14 +45,9 @@ final class BottleSupervisor {
 
     private var isPaused = false
 
-    /// Whether anyone wants a client at all.
-    ///
-    /// The daemon outlives every app launch, so "the process is running" no
-    /// longer means "the user is here". Until something asks — an app
-    /// attaching, a control verb, or a client already running that this daemon
-    /// is adopting — the cycle probes and reports but launches nothing.
-    /// Without it, quitting Sevoflurane would bring the bottle down and the
-    /// next probe would put it straight back up.
+    /// Whether anyone wants a client. Until an app attaches, a control verb
+    /// arrives or a running client is adopted, the cycle launches nothing;
+    /// otherwise the probe after a quit would relaunch the bottle.
     var wantsClient = false
     var restartPhase = ""
     private var progressPhase: String?
@@ -86,8 +74,7 @@ final class BottleSupervisor {
         )
     }
 
-    /// Re-derives health from the inputs as they stand. Every input change
-    /// ends here, so no path can leave a stale state behind it.
+    /// Re-derives health from the current inputs; every input change ends here.
     func refreshHealth() {
         let derived = Health.evaluate(healthInputs)
         guard health != derived else { return }
@@ -119,9 +106,8 @@ final class BottleSupervisor {
 
     // MARK: - The Mac the client runs on
 
-    /// What else weighs on this Mac, read at every probe. A client that is
-    /// slow on a Mac at full load is slow because of the load: the clocks
-    /// stretch by ``HostPressure/patience`` and the log says why.
+    /// The Mac's load, read at every probe; the clocks stretch by
+    /// ``HostPressure/patience`` under it.
     private(set) var pressure = HostPressure()
     private let pressureSampler = HostPressureSampler()
     var onPressureChange: ((HostPressure) -> Void)?
@@ -131,10 +117,8 @@ final class BottleSupervisor {
         Int((Double(seconds) * pressure.patience).rounded())
     }
 
-    /// Waits for the verdict to reach healthy, for as long as a boot's own
-    /// clocks allow on this Mac as loaded as it is. Answers false when it
-    /// never did: the clocks ran out, supervision paused, or the supervisor
-    /// gave up.
+    /// Waits for healthy within a boot's clocks at the current load; false when
+    /// the clocks ran out, supervision paused, or the supervisor gave up.
     func waitForHealthy() async -> Bool {
         let began = ContinuousClock.now
         while began.duration(to: .now)
@@ -155,11 +139,11 @@ final class BottleSupervisor {
         return "\(reason) — on a loaded Mac: \(pressure.causes.joined(separator: "; "))"
     }
 
-    /// Rising pressure counts at once, because a clock must stretch before
-    /// it runs out; falling pressure counts once it has held, because a
-    /// build breathes between steps and the log should not breathe with it.
-    private func samplePressure() {
-        let reading = pressureSampler.sample()
+    /// Rising pressure counts at once so clocks stretch before they run out;
+    /// falling pressure counts only once it has held.
+    private func samplePressure() async {
+        // Off the actor: a reading takes 10 ms idle, 60 ms at a loaded p95.
+        let reading = await pressureSampler.sampleOffActor()
         if reading.patience < pressure.patience || (!reading.isElevated && pressure.isElevated) {
             calmerReadings += 1
             guard calmerReadings >= Self.calmerReadingsToSettle else { return }
@@ -182,18 +166,15 @@ final class BottleSupervisor {
 
     // MARK: - The Steam session
 
-    /// The client's connection log, followed at the probe cadence: the one
-    /// place that says the account signed in somewhere else. Steam never
-    /// reconnects after that, and nothing else this side can see it — the
-    /// process, the page and Steam's services all stay up.
+    /// The client's connection log, followed at the probe cadence: the only
+    /// place that says the account signed in elsewhere, after which Steam
+    /// never reconnects.
     private var connectionLog: SteamConnectionLog.Follower?
     /// Called when the session is lost to another sign-in or comes back.
     var onSessionChange: ((SteamSessionLoss?) -> Void)?
 
-    /// The session the bottle's client lost to another sign-in of its
-    /// account, while it stays lost. The client itself is healthy, so this
-    /// sits beside the verdict rather than in it: a restart would sign it in
-    /// again and sign the other client out.
+    /// The session lost to another sign-in of the account. It sits beside the
+    /// verdict: a restart would sign the other client out.
     var sessionLoss: SteamSessionLoss? {
         connectionLog?.loss
     }
@@ -227,46 +208,46 @@ final class BottleSupervisor {
     let app: AppLink
     let log = EventLog.shared
 
-    /// Whether the machine is waiting on a human to sign in: the page holds
-    /// Steam's login popup, or the client's own boot showed its sign-in
-    /// window before the page had adopted anything. Every recovery timer
-    /// consults this — a signed-out client is a steady state, not a failed
-    /// boot, and the reloads those timers end in are what quit Steam.
+    /// Whether the machine waits on a human to sign in: the page holds Steam's
+    /// login popup, or the client's boot showed its sign-in window. Every
+    /// recovery timer consults this, because a reload over the login window
+    /// quits Steam.
     var isAwaitingSignIn: Bool {
         app.facts.isAwaitingSignIn || clientShowsLoginWindow
     }
 
-    /// Hands the signed-out state over to the page once its login popup
-    /// exists: from there the popup is the truth, and the client's own window
-    /// has been swept off screen and cannot be seen again.
+    /// Hands the signed-out state to the page once its login popup exists.
     private func refreshSignInState() {
         if app.facts.isAwaitingSignIn { clientShowsLoginWindow = false }
     }
 
     private var loop: Task<Void, Never>?
     var clientFailures = 0
-    /// When the current run of consecutive client-probe failures began; the
-    /// restart decision needs a duration, not just a count.
-    private var firstClientFailure = Date.distantPast
+    /// The current run of client-probe failures, with its duration and the
+    /// pressure met (``ClientOutage``).
+    private var outage: ClientOutage?
     /// A game window is on screen (from the probe's window scan).
     private var gameIsUp = false
     private var probeCycleCount = 0
     private var pageFailures = 0
-    /// Reloads given to the current page outage. Two that changed nothing
-    /// mean the web view itself is what is wedged, and the third try rebuilds it.
+    /// Reloads given to the current page outage; after two, the next try
+    /// rebuilds the web view.
     private var pageReloads = 0
     /// When the client was last asked a question its main thread answers, and
     /// how many in a row it left unanswered.
     var lastNativeProbe = Date.distantPast
     var nativeSilences = 0
+    /// When the first question of the current run of silences went unanswered.
+    var nativeSilentSince: Date?
     /// Whether the last main-thread probe got no answer from the page, so the
     /// next one that does not is not logged again.
     var nativeProbeUnanswered = false
+    /// Whether the current stall was already swept, sampled and reported
+    /// during a game, so later probes neither repeat that nor log it again.
+    var stuckReported = false
     var isRestarting = false
-    /// A restart asked for while the ladder is mid-flight, with its reason.
-    /// The running ladder stops waiting on the client it is bringing up and
-    /// runs again from the top, so an engine switch that lands during a boot
-    /// boots the new engine instead of finishing the old one first.
+    /// A restart asked for mid-ladder, with its reason; the ladder runs again
+    /// from the top instead of finishing the old boot.
     var restartAgain: String?
     /// An engine or bottle to move onto once the ladder has the running
     /// client down (``switchEngine(to:bottle:)``).
@@ -274,8 +255,7 @@ final class BottleSupervisor {
     /// A shader-cache clear the next ladder pass makes between its stop and
     /// its launch (``clearShaderCache()``).
     var pendingShaderCacheClear = false
-    /// The provisioning failure the log has already named, so a probe that
-    /// meets it again says nothing new.
+    /// The provisioning failure the log has already named.
     var reportedProvisioningBlock: String?
     /// The prefix outside Sevoflurane's bottles whose client the log has
     /// already named as holding the CDP port.
@@ -290,15 +270,11 @@ final class BottleSupervisor {
         var persists = true
     }
     var recentRestarts: [Date] = []
-    /// The restart whose boot has not been classified yet. A boot that ends
-    /// at the login window is a user who signed out, not a crash, so its
-    /// entry comes back out of the crash-loop budget.
+    /// The restart whose boot is not classified yet; a boot that ends at the
+    /// login window takes it back out of the crash-loop budget.
     var pendingRestart: Date?
-    /// The client's own sign-in window, seen by the boot's popup sweep two
-    /// seconds after launch — long before the page has adopted anything. It
-    /// ends the wait for Steam's services, which a signed-out client never
-    /// initializes, and hands over to the page's own login popup as soon as
-    /// that exists.
+    /// The client's own sign-in window, seen by the boot's popup sweep. It
+    /// ends the wait for services, which a signed-out client never initializes.
     var clientShowsLoginWindow = false
     private var lastPageRecovery = Date.distantPast
     /// Whether the current services outage already got its one page reload —
@@ -307,9 +283,8 @@ final class BottleSupervisor {
     /// Whether the current crash loop already got its one hygiene pass
     /// (htmlcache purge + headless client repair) — the next stop is `gaveUp`.
     var hygieneTried = false
-    /// Whether the login window was up on a previous cycle. Its going away
-    /// with the services still down is the "the user just signed in" edge,
-    /// which needs the page reloaded rather than waited out.
+    /// Whether the login window was up last cycle; its going away with the
+    /// services down means sign-in just finished and the page needs a reload.
     private var wasAwaitingSignIn = false
     /// An explicit request to open Steam after its services become ready.
     /// Completing sign-in does not arm this request.
@@ -339,15 +314,14 @@ final class BottleSupervisor {
     nonisolated enum Wake: Equatable, Sendable {
         case tick
         case launcherExited(Int32)
-        /// The bridge lost its transport to the client. It knows first: the
-        /// relay closed four seconds before the launcher exited.
+        /// The bridge lost its transport to the client, which it sees before
+        /// the launcher exits.
         case clientConnectionLost
         /// A control verb asked for a cycle rather than waiting one out.
         case control(String)
         case gameWindowChanged
 
-        /// What the log says when this wake starts a cycle. The tick is the
-        /// ordinary case and says nothing.
+        /// What the log says when this wake starts a cycle; nil for a tick.
         var note: String? {
             switch self {
             case .tick: nil
@@ -363,16 +337,19 @@ final class BottleSupervisor {
     private var pendingTick: Task<Void, Never>?
 
     func start() {
+        // A launch's renderer from before this helper started still holds the bottle.
+        watchLaunchRenderer()
         guard loop == nil else { return }
         // The page the app just booted needs time to reach the bridge before
         // an unanswered probe means anything.
         lastPageRecovery = .now
+        // One buffered wake: a burst that lands during a cycle runs one more
+        // cycle, not one per wake. `probe()` reads the world, never the reason.
         let (wakes, continuation) = AsyncStream<Wake>.makeStream(
-            bufferingPolicy: .bufferingNewest(8),
+            bufferingPolicy: .bufferingNewest(1),
         )
         wakeups = continuation
-        // The launcher's termination handler runs on its own queue, so the
-        // hop is a fire-and-forget onto the actor the supervisor lives on.
+        // The launcher's termination handler runs on its own queue.
         ClientLifecycle.clientDidExit = { [weak self] status in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { self?.wake(.launcherExited(status)) }
@@ -380,11 +357,8 @@ final class BottleSupervisor {
         }
         log.log(.supervisor, "supervision started (probing CDP :\(BridgePorts.cdp), bridge :\(BridgePorts.steamUI))")
         loop = Task(name: "Client supervision") { [weak self] in
-            for await reason in wakes {
+            for await _ in wakes {
                 guard let self else { return }
-                if let note = reason.note {
-                    log.log(.supervisor, "probe cycle woken: \(note)")
-                }
                 await probe()
                 scheduleTick()
             }
@@ -392,11 +366,8 @@ final class BottleSupervisor {
         wake(.tick)
     }
 
-    /// A new app process is rendering Steam. Its page is seconds old, so the
-    /// recovery clocks start again from here — without this, a page that has
-    /// existed for two seconds is measured against a grace that ran out while
-    /// no app was running at all, and the first thing a relaunched app gets is
-    /// a reload.
+    /// A new app process is rendering Steam: the recovery clocks restart, so
+    /// its new page is not judged by a grace that ran out while no app ran.
     func appDidAttach() {
         lastPageRecovery = .now
         pageFailures = 0
@@ -405,9 +376,7 @@ final class BottleSupervisor {
         refreshHealth()
     }
 
-    /// Something asked for a client: an app attached, or a control verb
-    /// arrived. Idempotent, and the first ask starts a cycle rather than
-    /// waiting one out.
+    /// Something asked for a client; the first ask starts a cycle at once.
     func wantClient(because reason: String) {
         guard !wantsClient else { return }
         wantsClient = true
@@ -416,14 +385,16 @@ final class BottleSupervisor {
         wake(.control(reason))
     }
 
-    /// Runs a cycle now. Coalescing is the stream's: a burst of wakes while a
-    /// cycle is running collapses into the one cycle that follows it.
+    /// Runs a cycle as soon as the current one ends; wakes that arrive during
+    /// a cycle share the next one. Each is logged as it arrives.
     func wake(_ reason: Wake) {
+        if let note = reason.note {
+            log.log(.supervisor, "probe cycle woken: \(note)")
+        }
         wakeups?.yield(reason)
     }
 
-    /// Arms the next tick at the current interval — a ceiling, re-read after
-    /// every cycle so a game coming up or going away moves it at once.
+    /// Arms the next tick at the current interval, re-read after every cycle.
     private func scheduleTick() {
         pendingTick?.cancel()
         let interval = probeInterval
@@ -434,18 +405,13 @@ final class BottleSupervisor {
         }
     }
 
-    /// The probe cadence: quick while converging or recovering, relaxed
-    /// while healthy, and near-dormant while a game has the machine — the
-    /// game is the workload the whole app exists for, and a supervisor that
-    /// scans windows and opens DevTools sessions every eight seconds during
-    /// play is taking CPU from it. `.starting` is the page-just-reloaded
-    /// convergence window: the healthy transition rides a probe tick, so a
-    /// second-by-second cadence there is seconds off every boot audit
-    /// (`probeClient` is one HTTP `/json` fetch — no DevTools session).
+    /// The probe cadence: quick while converging or recovering, relaxed while
+    /// healthy, near-dormant while a game runs so supervision takes no CPU from
+    /// it. `.starting` probes every second because the healthy transition
+    /// rides a tick and sets every boot audit's time.
     private var probeInterval: Duration {
         if boot == .awaitingClient || boot == .awaitingServices {
-            // CDP arrives at an arbitrary moment past ~15 s, and each stride
-            // of slack past that is a second on every boot audit.
+            // CDP arrives at an arbitrary moment past ~15 s.
             return bootSeconds < 15 ? .seconds(3) : .seconds(1)
         }
         switch health {
@@ -455,15 +421,14 @@ final class BottleSupervisor {
         }
     }
 
-    /// Pausing is about this app, not about Steam, so it is a flag rather than
-    /// a health value: a health value is overwritten by whatever assigns
-    /// health next, and a pause that a restart ladder can silently undo is
-    /// not a pause.
+    /// Pausing is a flag, never a health value: whatever assigns health next
+    /// would overwrite it, and a restart ladder would undo the pause.
     func setPaused(_ paused: Bool, note: String) {
         guard isPaused != paused else { return }
         isPaused = paused
         if !paused {
             clientFailures = 0
+            outage = nil
             pageFailures = 0
             pageServicesUp = false
             fault = nil
@@ -476,12 +441,10 @@ final class BottleSupervisor {
     // MARK: - Probe cycle
 
     private func probe() async {
-        samplePressure()
+        await samplePressure()
         if !isQuitting { followConnectionLog() }
         if isPaused || isRestarting || isQuitting {
-            // The display hold follows the game, whatever the client is
-            // doing: a game that exits during a client restart releases it
-            // on this cycle.
+            // The display hold follows the game even during a restart or pause.
             if gameIsUp { _ = await observeWineWindows() }
             return
         }
@@ -495,10 +458,9 @@ final class BottleSupervisor {
 
     private func probeChain() async {
         refreshSignInState()
-        // Progress is what this cycle finds, never what a previous one left;
-        // and a fault the cycle no longer sees is gone. `gaveUp` is the
-        // exception: nothing re-asserts a crash loop, so it stands until the
-        // client answers or a human asks for a restart.
+        // Progress and a degraded fault are found anew each cycle. `gaveUp`
+        // stands until the client answers or a human asks for a restart:
+        // nothing re-asserts a crash loop.
         progressPhase = nil
         if case .degraded = fault { fault = nil }
         let wineWindows = await observeWineWindows()
@@ -523,6 +485,7 @@ final class BottleSupervisor {
             return
         }
         clientFailures = 0
+        outage = nil
         hasSeenClientUp = true
         wantClient(because: "a client is already running")
         if case .gaveUp = fault {
@@ -530,16 +493,10 @@ final class BottleSupervisor {
             log.log(.supervisor, "client recovered on its own")
         }
 
-        // The client renders nothing here — a CEF window it opened for
-        // itself (the first-run login window) is hidden as soon as it shows,
-        // and the page's native mirror of the same popup is what the user
-        // sees. The sweep opens a DevTools session per CEF popup target, so
-        // it runs every cycle only while converging; a healthy steady state
-        // sweeps every eighth cycle, and a running game suspends it.
-        // `.awaitingClient` is the cycle that connects the bridge, and the
-        // sweep runs over that connection — so this one sweeps at the end of
-        // the connect instead, and finds the login window on the first cycle
-        // rather than the second.
+        // The sweep opens a DevTools session per CEF popup, so it runs every
+        // cycle only while converging, every eighth cycle when healthy, and
+        // never while a game runs. `.awaitingClient` sweeps at the end of its
+        // connect instead, over that connection.
         if !gameIsUp, boot != .awaitingClient,
            boot != .idle || health != .healthy || probeCycleCount.isMultiple(of: 8) {
             await sweepClientPopups(duringStartup: boot != .idle)
@@ -551,10 +508,8 @@ final class BottleSupervisor {
         }
 
         guard app.isAttached else {
-            // Nothing is rendering Steam, so there is no page to probe and
-            // nothing to reload: a client that answers CDP is as healthy as
-            // this cycle can tell, and it stays up until an app attaches and
-            // says otherwise.
+            // No app, no page: a client that answers CDP is as healthy as this
+            // cycle can tell.
             endBoot()
             pageServicesUp = true
             refreshHealth()
@@ -564,10 +519,8 @@ final class BottleSupervisor {
         refreshHealth()
     }
 
-    /// Moves the client's boot on by one step, and answers whether the boot
-    /// owns this cycle. Every wait on the client's boot is a step here, so
-    /// the guards the cycle owns — the login window above all — are on
-    /// throughout.
+    /// Moves the client's boot on one step; answers whether the boot owns this
+    /// cycle.
     private func advanceBoot() async -> Bool {
         switch boot {
         case .idle, .pageBooting:
@@ -592,9 +545,7 @@ final class BottleSupervisor {
             }
             if isAwaitingSignIn {
                 // A signed-out client never initializes its services, so the
-                // sign-in window ends this wait as decisively as the services
-                // arriving. The page is left as it is: a reload over the
-                // login window quits Steam.
+                // sign-in window ends this wait. A reload over it quits Steam.
                 log.log(.client, "the client is showing its sign-in window — waiting for sign-in")
                 await bootPage()
                 dropPendingRestart()
@@ -675,9 +626,7 @@ final class BottleSupervisor {
         }
     }
 
-    /// Client, bridge, page and Steam's services all answer: the recovery
-    /// counters reset, and a boot that just finished is audited and followed
-    /// by whatever was waiting on it.
+    /// Client, bridge, page and Steam's services all answer.
     private func noteEverythingUp(wineWindows: [WineWindowWatch.Window]) async {
         if await clientMainThreadIsStuck() { return }
         endBoot()
@@ -690,10 +639,8 @@ final class BottleSupervisor {
         wasAwaitingSignIn = false
         clientShowsLoginWindow = false
         pendingRestart = nil
-        // steam.exe windows are VGUI dialogs (rescue/update/EULA) and
-        // worth surfacing as a state; webhelper windows are leaked client
-        // web UI (notification toasts) — logged on appearance, not a
-        // health downgrade.
+        // A steam.exe window is a VGUI dialog (rescue, update, EULA) and
+        // degrades the verdict; a webhelper window is a leaked toast, logged.
         if wineWindows.contains(where: { $0.owner.lowercased() == "steam.exe" }) {
             fault = .degraded("Steam surfaced a dialog — see the log")
             transition(
@@ -724,19 +671,13 @@ final class BottleSupervisor {
         }
     }
 
-    /// A visible Wine window is an anomaly (the client is -silent): most
-    /// often Steam's own watchdog dialog. It is a symptom, never a control
-    /// surface — when probes are failing too it confirms the wedge and
-    /// skips the usual second-confirmation cycle; on its own it is
-    /// reported and left alone (an update or EULA prompt may be legit).
-    /// Appearance and disappearance are each logged once.
+    /// Scans for visible Wine windows (``WineWindowWatch``), which are never
+    /// clicked. Appearance and disappearance are each logged once.
     private func observeWineWindows() async -> [WineWindowWatch.Window] {
         let scan = await WineWindowWatch.scan()
         if scan.gameWindowUp != gameIsUp {
             gameIsUp = scan.gameWindowUp
-            // The launch watch holds the display the moment the window
-            // appears; this scan is the authoritative edge for games it
-            // missed and for the exit.
+            // The authoritative edge for games the launch watch missed, and for the exit.
             if let game = scan.game {
                 GameDisplayHold.gameDidAppear(for: "\(game.owner) (pid \(game.pid))")
             } else {
@@ -769,53 +710,73 @@ final class BottleSupervisor {
         default: "CDP unreachable — client down"
         }
         clientFailures += 1
-        if clientFailures == 1 { firstClientFailure = .now }
+        if clientFailures == 1 || outage == nil {
+            outage = ClientOutage(patience: pressure.patience)
+        } else {
+            outage?.meet(patience: pressure.patience)
+        }
+        guard let outage else { return }
         if case .gaveUp = fault { return }
         if boot == .awaitingClient {
             advanceBootWait(wineWindows: wineWindows)
             return
         }
-        // A dead process is down; a mute DevTools server on a live process is
-        // slow until it has been mute for half a minute. A swapped-out CEF
-        // misses short `/json` timeouts, and each restart that reads that as
-        // a death is a two-minute outage.
+        // A mute DevTools server on a live process is slow until mute for
+        // ``Timing/muteClient``: a swapped-out CEF misses short `/json`
+        // timeouts, and each false restart is a two-minute outage.
         let processAlive = await ClientLifecycle.clientProcessAlive()
-        // A DevTools server that accepted the connection and said nothing, on
-        // a client whose transport is still open, is under load rather than
-        // gone: the socket the bridge holds is the second opinion `/json`
-        // alone cannot give.
+        // The bridge's open socket says a mute client is loaded, not gone.
         let clientSocketOpen = app.facts.isClientConnected
-        // That opinion holds for four mute windows; a client busy past them is
-        // wedged with its socket open. A game on screen keeps it holding,
-        // since the game is the load and a restart would take Steam from it.
-        let muteFor = Date.now.timeIntervalSince(firstClientFailure)
+        // That holds for four mute windows at the outage's worst pressure, and
+        // for as long as a game is up or just launched: a restart would take
+        // Steam from it.
+        let gameProtected = gameIsUp || ClientOutage.gameInFlight(
+            armedAt: RunLog.armedRuns().map(\.started), within: ClientOutage.launchWindow,
+        )
         let busyButConnected = client == .busy && clientSocketOpen
-            && (gameIsUp || muteFor < Double(patient(Timing.muteClient) * 4))
+            && (gameProtected || outage.busyGraceHolds(muteWindow: Timing.muteClient))
         let deadLongEnough = !busyButConnected && clientFailures >= 3
-            && muteFor >= Double(patient(Timing.muteClient))
-        if !wineWindows.isEmpty, hasSeenClientUp {
-            await restartClient(
-                reason: reason + " with a Wine dialog up — Steam's own watchdog likely fired",
-            )
+            && outage.muteLongEnough(muteWindow: Timing.muteClient)
+        let restart: String? = if !wineWindows.isEmpty, hasSeenClientUp {
+            reason + " with a Wine dialog up — Steam's own watchdog likely fired"
         } else if !processAlive || deadLongEnough {
-            let cause = if processAlive {
-                withPressure(reason + " for \(Int(Date.now.timeIntervalSince(firstClientFailure)))s")
+            if processAlive {
+                withPressure(reason + " for \(Int(outage.elapsed()))s")
             } else if hasSeenClientUp {
                 "the client process is gone"
             } else {
                 "starting the client"
             }
-            await restartClient(reason: cause)
-        } else if hasSeenClientUp {
-            fault = .degraded(withPressure(reason))
-            transition(logging: .client, withPressure(reason))
+        } else {
+            nil
         }
+        guard let restart else {
+            if hasSeenClientUp {
+                fault = .degraded(withPressure(reason))
+                transition(logging: .client, withPressure(reason))
+            }
+            return
+        }
+        // A live client about to be replaced is sampled first: the restart
+        // ends the processes that hold the only record of the wait. The
+        // conditions are the ones `restartClient` starts under.
+        if processAlive, wantsClient, !isQuitting {
+            await keepMuteClientEvidence()
+            // A restart asked for while the sample ran is this one.
+            guard !isRestarting else { return }
+        }
+        await restartClient(reason: restart)
     }
 
-    /// The launch is still converging: CDP arrives at an arbitrary moment past
-    /// ~15 s and a first-ever boot may show the updater for minutes, so the
-    /// cycle reports progress rather than restarting into a client that is on
-    /// its way. Every other failure path stays live throughout.
+    /// Keeps what this outage's mute client leaves (``StuckClientSample``),
+    /// once per outage.
+    private func keepMuteClientEvidence() async {
+        guard outage?.takeSample() == true, let began = outage?.began else { return }
+        await keepStuckClientEvidence(.devTools, since: began)
+    }
+
+    /// Reports progress while a launch converges: CDP arrives past ~15 s, and a
+    /// first-ever boot may show the updater for minutes.
     private func advanceBootWait(wineWindows: [WineWindowWatch.Window]) {
         let waited = bootSeconds
         let limit = patient(Timing.clientBoot)
@@ -836,11 +797,9 @@ final class BottleSupervisor {
                 return
             }
         }
-        // A Wine window with CDP still dead this far in is Steam saying
-        // something instead of starting, and waiting out the full budget
-        // hides it. Only once the session has had a working client: a
-        // first-ever boot may legitimately show the updater for minutes while
-        // it applies staged packages.
+        // A Wine window with CDP dead 24 s in is Steam saying something instead
+        // of starting; skipped on a first-ever boot, whose updater may show for
+        // minutes.
         if waited >= 24, hasSeenClientUp, !wineWindows.isEmpty {
             log.log(
                 .client,
@@ -853,9 +812,8 @@ final class BottleSupervisor {
         progressPhase = boot.progressText(elapsedSeconds: waited)
     }
 
-    /// One pass over the client's own CEF popups: each visible one is put away
-    /// (the page renders these natively) and a sign-in window among them is
-    /// remembered.
+    /// Hides the client's visible CEF popups (the page renders them natively)
+    /// and remembers a sign-in window among them.
     private func sweepClientPopups(duringStartup: Bool) async {
         let hidden = await ClientLifecycle.hideVisibleClientPopups()
         guard !hidden.isEmpty else { return }
@@ -872,14 +830,9 @@ final class BottleSupervisor {
         )
     }
 
-    /// Boots the app's page at the client that just came up: a new client
-    /// invalidates CLIENT_SESSION and the transport ports, so the page has to
-    /// come again through the bridge's 302.
-    ///
-    /// Refused while the page holds Steam's login window. The reload detaches
-    /// that popup, Steam reads its document unloading as the user closing the
-    /// sign-in window, and closing it quits — the kill that turned five
-    /// signed-out boots into five dead clients.
+    /// Reloads the app's page at a new client. Refused while the page holds
+    /// Steam's login window: the reload detaches that popup, and Steam reads
+    /// the unload as the user closing it and quits.
     private func bootPage() async {
         lastPageRecovery = .now
         pageFailures = 0
@@ -893,37 +846,28 @@ final class BottleSupervisor {
         enterBoot(.pageBooting)
     }
 
-    /// Drops the restart that led here from the crash-loop budget. A boot
-    /// that ends at the login window is a user who signed out, and three
-    /// sign-outs in ten minutes are not a crash loop.
+    /// Drops the restart that led here from the crash-loop budget: a sign-out
+    /// is not a crash.
     private func dropPendingRestart() {
         guard let stamp = pendingRestart else { return }
         pendingRestart = nil
         recentRestarts.removeAll { $0 == stamp }
     }
 
-    /// The page answers but Steam's stores never initialized. Boot and reload
-    /// both need time to log in and fill the stores; past that, a reload is
-    /// the cheap try, and a client whose UI session died (splash freeze,
-    /// "Sign in to Steam") needs the full restart — a reload alone reattaches
-    /// to the same dead session.
+    /// The page answers but Steam's stores never initialized: after the grace,
+    /// one reload, then a client restart, since a reload alone reattaches to a
+    /// dead UI session.
     private func recoverDeadServices(wineWindows: [WineWindowWatch.Window]) async {
         if clientShowsLoginWindow, !app.facts.isAwaitingSignIn,
            await ClientLifecycle.clientServicesReady() == true {
-            // The client signed itself in behind the sign-in window its boot
-            // showed, before the page adopted that window. Nothing else would
-            // clear the boot's sighting: the page never held the popup, and
-            // its services wait on the reload below, which waits on sign-in.
+            // The client signed itself in before the page adopted its sign-in
+            // window; nothing else clears the boot's sighting.
             clientShowsLoginWindow = false
             log.log(.client, "the client signed in by itself — its sign-in window is gone")
         }
         if isAwaitingSignIn {
-            // A signed-out bottle's services never initialize until the user
-            // signs in — the login window being up means the machine is
-            // waiting on a human, not wedged. Holding the recovery clock
-            // keeps the reload/restart ladder from tearing the login window
-            // down mid-type, and gives services a fresh grace once sign-in
-            // completes.
+            // Waiting on a human: the recovery clock holds so no reload tears
+            // the login window down mid-type.
             wasAwaitingSignIn = true
             lastPageRecovery = .now
             serviceRecoveryTried = false
@@ -935,12 +879,8 @@ final class BottleSupervisor {
             return
         }
         if wasAwaitingSignIn {
-            // Sign-in just finished. A page that booted signed out never
-            // initializes its services in place — the client's own CEF
-            // reloads `SharedJSContext` at this point, and the page has to
-            // do the same. Without this the 90s grace below runs in full
-            // and the user watches Steam's spinner for a minute and a half
-            // before the reload that actually finishes the job.
+            // Sign-in just finished: a page booted signed out never initializes
+            // its services in place, so it reloads now, not after the 90 s grace.
             wasAwaitingSignIn = false
             lastPageRecovery = .now
             pageFailures = 0
@@ -950,17 +890,14 @@ final class BottleSupervisor {
             return
         }
         guard Date.now.timeIntervalSince(lastPageRecovery) > Double(patient(Timing.servicesGrace)) else {
-            // Not a fault: the page is up and Steam's stores are still
-            // filling, which is what a first run looks like from the outside.
-            // It reports as progress, never as degraded.
+            // Stores still filling: progress, never degraded.
             progressPhase = "waiting for Steam's services…"
             transition(logging: .page, "page up, Steam services not initialized yet")
             return
         }
         if !wineWindows.isEmpty {
-            // Services dead with a Wine dialog up is the known rescue-
-            // dialog wedge: the webhelper is gone, a
-            // reload would reattach to the same dead session.
+            // The rescue-dialog wedge: the webhelper is gone, so a reload would
+            // reattach to a dead session.
             log.log(.client, "services dead with a Wine dialog up — restarting the client")
             await restartClient(reason: "client UI session dead, Steam's watchdog dialog visible")
         } else if serviceRecoveryTried {
@@ -979,9 +916,7 @@ final class BottleSupervisor {
         }
     }
 
-    /// Re-derives health after a caller has changed the inputs, and logs the
-    /// message only if the verdict actually moved: the cycle re-asserts the
-    /// same state every second and the log is for transitions.
+    /// Re-derives health and logs the message only when the verdict moved.
     func transition(logging category: EventLog.Category, _ message: String) {
         let before = health
         refreshHealth()

@@ -16,10 +16,9 @@ extension SteamBridge {
         if request.path == "/" || request.path == "/index.html" {
             if !request.query.contains("IN_CLIENT") {
                 // The bundle configures itself from location.search: without
-                // IN_CLIENT=true its own WebSocket transport Init() bails
-                // before SetDefaultTransport, every service call queues
-                // forever, and without USE_POPUPS=true no window is ever
-                // opened. Mirror the real SharedJSContext's params verbatim.
+                // IN_CLIENT=true every service call queues forever, and
+                // without USE_POPUPS=true no window opens. Mirror the real
+                // SharedJSContext's params verbatim.
                 do {
                     return try await .redirect(to: "/index.html" + liveSearch())
                 } catch {
@@ -28,25 +27,62 @@ extension SteamBridge {
             }
             return await injectedIndex()
         }
+        let glyphPrefix = "/steaminputglyphs/"
+        if request.path.hasPrefix(glyphPrefix) {
+            let name = String(request.path.dropFirst(glyphPrefix.count))
+            guard name.range(of: #"^[a-zA-Z0-9_-]+[.]svg$"#, options: .regularExpression) != nil else {
+                return .error(404, "Not Found")
+            }
+            let glyphs = SteamBottle.steamRoot.appendingPathComponent("controller_base/images/api/light")
+            return Self.serveFile(under: glyphs, path: name)
+        }
         return Self.serveFile(under: SteamBottle.steamui, path: request.path)
     }
 
-    /// The real SharedJSContext's query string (IN_CLIENT, USE_POPUPS,
-    /// CLIENT_SESSION, …), fetched live because CLIENT_SESSION and the
-    /// transport ports change on every client restart.
-    ///
-    /// SILENT_STARTUP is kept — the bottle client is launched with `-silent`
-    /// and the page is told the same, so Steam's UI creates its desktop
-    /// window Hidden and leaves it that way. This app is a menu-bar app: the
-    /// window belongs on screen when someone asks for it, and `showSteam`
-    /// routes and shows it then.
+    /// The real SharedJSContext's query string, fetched live because
+    /// CLIENT_SESSION and the transport ports change on every client restart.
+    /// SILENT_STARTUP stays, matching the client's `-silent` launch, so Steam's
+    /// UI creates its desktop window hidden until `showSteam` shows it.
     private func liveSearch() async throws -> String {
         let cdp = try await ensureCDP()
-        let search = try await cdp.evaluate("location.search") ?? ""
+        let search = try await withDeadline(ClientLifecycle.cdpCallCap) {
+            try await cdp.evaluate("location.search")
+        } ?? ""
+        // The answer comes from whatever holds the DevTools port and goes
+        // into a `Location` header, so only query characters pass.
         let kept = search.trimmingCharacters(in: CharacterSet(charactersIn: "?"))
             .components(separatedBy: "&")
-            .filter { !$0.isEmpty }
+            .filter { !$0.isEmpty && $0.unicodeScalars.allSatisfy(Self.queryCharacters.contains) }
         return "?" + kept.joined(separator: "&")
+    }
+
+    private nonisolated static let queryCharacters = CharacterSet(
+        charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~%=+:,@/",
+    )
+
+    /// `text` re-serialized as a JSON object that cannot close the `<script>`
+    /// it is written into; nil when it is no object. The text is the DevTools
+    /// port's answer, and whoever holds that port chose it.
+    nonisolated static func scriptSafeJSON(_ text: String) -> String? {
+        guard let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
+              let data = try? JSONSerialization.data(withJSONObject: object),
+              let json = String(data: data, encoding: .utf8) else { return nil }
+        return json.replacingOccurrences(of: "<", with: "\\u003c")
+    }
+
+    /// Takes the page's authority away from a response that is not the page.
+    /// A file from the Steam install or a proxied web page can be an HTML or
+    /// SVG document; opened as one it gets an opaque origin, so the session
+    /// cookie's requests and the page socket refuse it. Loaded as a script,
+    /// style or image by the real page it is unaffected.
+    nonisolated static func contained(_ response: HTTPResponse) -> HTTPResponse {
+        var response = response
+        response.headers.append(("X-Content-Type-Options", "nosniff"))
+        let type = response.headers.first { $0.0.lowercased() == "content-type" }?.1.lowercased() ?? ""
+        if ["html", "xml", "svg"].contains(where: type.contains) {
+            response.headers.append(("Content-Security-Policy", "sandbox allow-scripts"))
+        }
+        return response
     }
 
     private func injectedIndex() async -> HTTPResponse {
@@ -54,14 +90,13 @@ extension SteamBridge {
         guard let html = try? String(contentsOf: indexURL, encoding: .utf8) else {
             return .error(404, "steamui/index.html not found in the bottle")
         }
-        // The shim must mirror the real client's shape: the desktop client
-        // lacks whole namespaces the Deck has (System.Audio, …) and the UI
-        // feature-detects them. A Proxy that answers every property makes the
-        // UI call methods that do not exist.
+        // The shim mirrors the real client's shape: the UI feature-detects
+        // Deck-only namespaces (System.Audio, …), so a Proxy answering every
+        // property makes it call methods that do not exist.
         var shape = "{}"
         if let cdp = try? await ensureCDP(),
-           let snapshot = try? await cdp.evaluate(BridgeJS.shape) {
-            shape = snapshot
+           let snapshot = try? await withDeadline(ClientLifecycle.cdpCallCap, { try await cdp.evaluate(BridgeJS.shape) }) {
+            shape = Self.scriptSafeJSON(snapshot) ?? "{}"
         }
         let injected = "<head>"
             + "<script>window.__sevoShape=\(shape);</script>"
@@ -71,8 +106,8 @@ extension SteamBridge {
             return .error(500, "index.html has no <head>")
         }
         let body = html.replacingCharacters(in: range, with: injected)
-        // The shim is injected here and edited constantly; a cached copy of
-        // this document silently pins an old one.
+        auditChromiumSurface()
+        // A cached copy of this document would pin an old shim.
         return .ok(
             Data(body.utf8),
             type: "text/html; charset=utf-8",
@@ -80,13 +115,34 @@ extension SteamBridge {
         )
     }
 
+    /// Logs each unguarded call to a Chromium-only API the shim does not
+    /// supply, once per Steam UI bundle version.
+    private func auditChromiumSurface() {
+        let bundle = SteamBottle.steamui
+        let main = bundle.appendingPathComponent("sp.js")
+        let attributes = try? FileManager.default.attributesOfItem(atPath: main.path)
+        let version = [
+            (attributes?[.modificationDate] as? Date).map { String($0.timeIntervalSince1970) } ?? "",
+            (attributes?[.size] as? NSNumber)?.stringValue ?? "",
+        ].joined(separator: "/")
+        guard version != auditedBundleVersion else { return }
+        auditedBundleVersion = version
+        Task(name: "Chromium surface audit", priority: .utility) { @concurrent [weak self] in
+            let findings = ChromiumSurface.audit(bundle: bundle)
+            if findings.isEmpty {
+                self?.log(.bridge, "Steam UI \(version): every Chromium-only call is guarded or supplied")
+            }
+            for finding in findings {
+                self?.log(.bridge, ChromiumSurface.sentence(for: finding))
+            }
+        }
+    }
+
     // MARK: - Mac compatibility
 
     /// `GET /__compat/<appid>?name=<display name>&deck=<category>`: the
-    /// community databases' verdicts for one game, as the page's strip reads
-    /// them (``SteamCompatBadge``). Name and Deck category come from the
-    /// page because the client already holds both; the sources are keyed on
-    /// the app id and, for the wiki, on the title.
+    /// community databases' verdicts for one game (``SteamCompatBadge``).
+    /// The page supplies name and Deck category, which the client holds.
     nonisolated static func handleCompatRequest(_ request: HTTPRequest) async -> HTTPResponse {
         let id = String(request.path.dropFirst("/__compat/".count)).prefix(while: { $0 != "." })
         guard let appID = Int(id) else { return .error(404, "Not Found") }
@@ -97,10 +153,9 @@ extension SteamBridge {
         return .ok(body, type: "application/json", headers: [("Cache-Control", "no-store")])
     }
 
-    /// `POST /__compat/batch` with `{"apps": [[appid, "name"], …]}`: the
-    /// library's verdicts for every game in it at once, compact
-    /// (``GameCompatBatch/answer(_:pending:macBuilds:)``), for the badges on its rows
-    /// and tiles and the "Plays on Mac" filter (``SteamLibraryCompat``).
+    /// `POST /__compat/batch` with `{"apps": [[appid, "name"], …]}`: compact
+    /// verdicts for the whole library
+    /// (``GameCompatBatch/answer(_:pending:macBuilds:)``, ``SteamLibraryCompat``).
     nonisolated static func handleCompatBatchRequest(_ request: HTTPRequest) async -> HTTPResponse {
         let games = GameCompatBatch.games(fromRequest: request.body)
         let (summaries, pending) = await GameCompatService.shared.summaries(for: games)
@@ -112,13 +167,11 @@ extension SteamBridge {
     }
 
     /// How long the native-build answer waits for the compatibility record
-    /// its hints come from. The game page asked for the record already, so
-    /// it is usually on disk; past this the hints read as unrated.
+    /// (usually on disk already); past this the hints read as unrated.
     private static let nativeRecordPatience: Duration = .seconds(3)
 
-    /// `GET /__native/<appid>?name=<display name>`: the choice between the
-    /// game's macOS and Windows builds as the game page offers it
-    /// (``NativeBuildInfo``, ``SteamNativeBuilds``).
+    /// `GET /__native/<appid>?name=<display name>`: ``NativeBuildInfo`` for
+    /// the game page (``SteamNativeBuilds``).
     nonisolated static func handleNativeBuildRequest(_ request: HTTPRequest) async -> HTTPResponse {
         let id = String(request.path.dropFirst("/__native/".count)).prefix(while: { $0 != "." })
         guard let appID = Int(id) else { return .error(404, "Not Found") }
@@ -132,6 +185,7 @@ extension SteamBridge {
         let info = NativeBuildInfo.make(
             appID: appID, enabled: Engine.running.supportsSteamPlayMacOS, appInfo: appInfo,
             manifest: NativeBuildInfo.manifest(appID: appID), record: record,
+            steamForMacCopy: SteamForMacCopy.offer(appID: appID),
         )
         let body = (try? JSONEncoder().encode(info)) ?? Data("{}".utf8)
         return .ok(body, type: "application/json", headers: [("Cache-Control", "no-store")])
@@ -139,12 +193,11 @@ extension SteamBridge {
 
     // MARK: - Steam's web properties
 
-    /// `GET /__web?u=<absolute URL>`: one Steam web page or document, fetched
-    /// here so the page reads it same-origin. See ``WebProxy``.
+    /// `GET /__web?u=<absolute URL>` (``WebProxy``).
     func handleWebRequest(_ request: HTTPRequest) async -> HTTPResponse {
         switch WebProxy.target(method: request.method, query: request.query) {
         case let .failure(rejection):
-            log(.bridge, "web proxy refused a request: \(rejection.reason)")
+            log(.bridge, "web proxy refused a request: \(rejection.detail)")
             return .error(rejection.status, rejection.reason)
         case let .success(url):
             let cookies = await clientCookies() ?? []
@@ -154,19 +207,19 @@ extension SteamBridge {
 
     // MARK: - The client's own origin
 
-    /// `GET /__loopback/<path>`: what the client's own origin used to serve.
-    /// Static assets come out of the Steam install; the paths CEF synthesizes
-    /// exist only inside the client, so they are fetched there.
+    /// `GET /__loopback/<path>`: static assets from the Steam install, and
+    /// the paths CEF synthesizes fetched from inside the client.
     func handleLoopbackRequest(_ request: HTTPRequest) async -> HTTPResponse {
         guard request.method == "GET" || request.method == "HEAD" else {
             return .error(405, "Method \(request.method) Not Allowed")
         }
-        let path = String(request.path.dropFirst(LoopbackAssets.pathPrefix.count))
-        if LoopbackAssets.clientSynthesized.contains(where: path.hasPrefix) {
+        let path = LoopbackAssets.unprefixed(String(request.path.dropFirst(LoopbackAssets.pathPrefix.count)))
+        if LoopbackAssets.isClientSynthesized(path) {
             let target = request.query.isEmpty ? path : path + "?" + request.query
             return await fetchFromClient(target)
         }
-        guard LoopbackAssets.isServable(path) else {
+        guard LoopbackAssets.isServable(path),
+              !LoopbackAssets.opensPrivateDirectory(path, under: SteamBottle.steamRoot) else {
             noteLoopbackMiss(path, "the Steam install's private files are not served")
             return .error(404, "Not Found")
         }
@@ -175,10 +228,8 @@ extension SteamBridge {
         return response
     }
 
-    /// One synthetic client path, read inside SharedJSContext and handed back
-    /// as bytes. The client answers these from memory — a window's icon, an
-    /// overlay's thumbnail, a recording's timeline — so there is nothing on
-    /// disk to serve and no second origin to fetch them from.
+    /// One synthetic client path, fetched inside SharedJSContext and handed
+    /// back as bytes: the client answers these from memory.
     private func fetchFromClient(_ target: String) async -> HTTPResponse {
         guard let cdp = try? await ensureCDP() else {
             noteLoopbackMiss(target, "the client is not reachable")
@@ -190,7 +241,7 @@ extension SteamBridge {
             const r = await fetch(\(JSLiteral.string(target)));
             if (!r.ok) return "";
             const b = await r.blob();
-            if (b.size > \(Self.clientAssetCap)) return "";
+            if (b.size > \(Self.clientAssetCap(for: target))) return "";
             return await new Promise(done => {
               const reader = new FileReader();
               reader.onload = () => done(String(reader.result));
@@ -210,11 +261,13 @@ extension SteamBridge {
         return .ok(asset.body, type: asset.type, headers: [("Cache-Control", "no-store")])
     }
 
-    /// The largest asset read back out of the client. A data URL crosses CDP
-    /// as one JSON string, so a recording's video segments land well over it
-    /// and take the logged 404 — which is the point: the log then names what a
-    /// playtest actually asked for.
-    private static let clientAssetCap = 4 * 1024 * 1024
+    /// The largest asset read back out of the client, since a data URL
+    /// crosses CDP as one JSON string; larger ones (a recording's video
+    /// segments) take a logged 404. A full-resolution screenshot gets 32 MB,
+    /// ~43 MB as base64, inside CDPClient's 64 MB message.
+    private static func clientAssetCap(for target: String) -> Int {
+        target.hasPrefix("/screenshots/") ? 32 * 1024 * 1024 : 4 * 1024 * 1024
+    }
 
     private nonisolated static func decodeDataURL(_ text: String) -> (type: String, body: Data)? {
         guard text.hasPrefix("data:"), let comma = text.firstIndex(of: ",") else { return nil }
@@ -226,9 +279,8 @@ extension SteamBridge {
         return (type.isEmpty ? "application/octet-stream" : type, body)
     }
 
-    /// Names each loopback path the bridge could not answer, once. The set of
-    /// endpoints Steam's UI reaches for is only observable by watching it run,
-    /// and a repeat of the same miss says nothing the first line did not.
+    /// Logs each loopback path the bridge could not answer, once, up to
+    /// ``loopbackMissCap``.
     private func noteLoopbackMiss(_ path: String, _ why: String) {
         guard loopbackMisses.count < Self.loopbackMissCap,
               loopbackMisses.insert(path).inserted else { return }
@@ -236,6 +288,19 @@ extension SteamBridge {
     }
 
     private static let loopbackMissCap = 60
+
+    // MARK: - Custom art
+
+    /// Where Steam's UI asks for a game's custom art,
+    /// `/customimages/<appid><suffix>.<ext>`, plus `<appid>.json` for the
+    /// logo's placement.
+    nonisolated static let customImagesPrefix = "/customimages/"
+
+    /// `GET /customimages/<file>`, from the signed-in account's grid folder.
+    nonisolated static func handleCustomImageRequest(_ request: HTTPRequest) -> HTTPResponse {
+        guard let grid = SteamBottle.customArtwork else { return .error(404, "Not Found") }
+        return serveFile(under: grid, path: String(request.path.dropFirst(customImagesPrefix.count)))
+    }
 
     // MARK: - Art
 
@@ -259,22 +324,16 @@ extension SteamBridge {
             + "steam/apps/\(appid)/library_600x900.jpg")
     }
 
-    /// The names the vertical capsule is written under: clients write either
-    /// `library_600x900.jpg` or `library_capsule.jpg`. Both hold the same 2:3
-    /// art and one library mixes them freely.
+    /// The vertical capsule's names; both hold the same 2:3 art and one
+    /// library mixes them.
     private nonisolated static let capsuleNames = [
         "library_600x900.jpg", "library_capsule.jpg",
     ]
 
-    /// The vertical capsule from the client's own library cache.
-    ///
-    /// Two layouts coexist: the flat `<appid>/<name>` older clients wrote, and
-    /// the content-addressed `<appid>/<sha1>/<name>` current ones write. The
-    /// asset keeps its name inside the hash directory, so one level of
-    /// enumeration finds it without a name→asset index. Both ``capsuleNames``
-    /// are tried in each layout. Worth the lookup because the CDN serves no
-    /// capsule at all for age-gated titles — an adult game shows a blank tile
-    /// if this misses.
+    /// The vertical capsule from the client's library cache, flat
+    /// (`<appid>/<name>`) or content-addressed (`<appid>/<sha1>/<name>`). The
+    /// CDN serves no capsule for age-gated titles, so a miss here is a blank
+    /// tile for them.
     private nonisolated static func cachedCapsule(appid: String) -> Data? {
         let appDirectory = SteamBottle.libraryCache.appendingPathComponent(appid)
         for name in capsuleNames {
@@ -312,15 +371,12 @@ extension SteamBridge {
             return .error(403, "Forbidden")
         }
         let type = ContentType.forExtension(target.pathExtension)
-        // A script or stylesheet that addresses the client's own origin is
-        // served from its rewritten copy (``LoopbackAssets``); the copy is
-        // cached, so this costs one read of the source per Steam update.
+        // A script or stylesheet that addresses the client's origin is served
+        // from its cached rewritten copy (``LoopbackAssets``).
         if let rewritten = LoopbackAssets.rewrittenBytes(for: target) {
             return .ok(rewritten, type: type)
         }
-        // Mapped, not copied: Steam's UI chunks run to megabytes and the boot
-        // waterfall requests dozens of them; the bytes go straight from the
-        // page cache to the socket.
+        // Mapped: Steam's UI chunks run to megabytes and boot requests dozens.
         guard let data = try? Data(contentsOf: target, options: [.mappedIfSafe]) else {
             return .error(404, "Not Found")
         }

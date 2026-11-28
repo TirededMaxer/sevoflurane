@@ -18,14 +18,25 @@ struct WineProcessListTests {
     @Test
     func `parses pgrep long output`() {
         let entries = WineProcessList.entries(fromPgrepLong: output)
-        #expect(entries == [
-            .init(pid: 96374, name: "steam.exe"),
-            .init(pid: 96375, name: "sevo-discord-bridge.exe"),
-            .init(pid: 11144, name: "start.exe"),
-            .init(pid: 20001, name: "mygame.exe"),
-            .init(pid: 20002, name: "game.exe"),
-            .init(pid: 20003, name: "c++.exe"),
+        #expect(entries.map(\.pid) == [96374, 96375, 11144, 20001, 20002, 20003])
+        #expect(entries.map(\.name) == [
+            "steam.exe", "sevo-discord-bridge.exe", "start.exe", "mygame.exe", "game.exe", "c++.exe",
         ])
+        #expect(entries[0].path == "c:/program files (x86)/steam/steam.exe")
+    }
+
+    /// Two RPG Maker games both run `game.exe`; the folder its path runs
+    /// through says whose it is. A bare name cannot be placed and stays a match.
+    @Test
+    func `a process is placed in a game folder by its path`() {
+        let listing = """
+        30001 C:\\Program Files (x86)\\Steam\\steamapps\\common\\OMORI\\www\\..\\Game.exe
+        30002 C:\\Program Files (x86)\\Steam\\steamapps\\common\\Demons Roots\\Game.exe
+        30003 game.exe
+        """
+        let entries = WineProcessList.entries(fromPgrepLong: listing)
+        #expect(entries.filter { $0.lies(inFolderNamed: "Demons Roots") }.map(\.pid) == [30002, 30003])
+        #expect(entries.filter { $0.lies(inFolderNamed: "omori") }.map(\.pid) == [30001, 30003])
     }
 
     @Test
@@ -34,5 +45,17 @@ struct WineProcessListTests {
         #expect(WineProcessList.pids(named: "MyGame.exe", inPgrepLong: output) == [20001])
         #expect(WineProcessList.pids(named: "c++.exe", inPgrepLong: output) == [20003])
         #expect(WineProcessList.pids(named: "Game", inPgrepLong: output).isEmpty)
+    }
+
+    @Test
+    func `a program kept outside the bottle is found by its own path`() {
+        let listing = """
+        501 Z:\\Volumes\\Games\\Tools\\Hang.exe idle
+        502 Z:\\Volumes\\Games\\Other\\hang.exe
+        503 C:\\Program Files (x86)\\Steam\\steam.exe -silent
+        """
+        let entries = WineProcessList.entries(fromPgrepLong: listing)
+        #expect(GameEnding.processes(startedFrom: "/Volumes/Games/Tools/hang.exe", in: entries) == [501])
+        #expect(GameEnding.processes(startedFrom: "/Volumes/Games/Missing/hang.exe", in: entries).isEmpty)
     }
 }

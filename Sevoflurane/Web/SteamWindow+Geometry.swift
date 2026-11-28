@@ -62,8 +62,7 @@ extension SteamWindow {
         restoreForOpening(window)
     }
 
-    /// Makes a dialog the desktop window's child, so it rides above it and
-    /// moves with it.
+    /// Makes a dialog the desktop window's child, above it and moving with it.
     func attachDialogToDesktop() {
         guard role == .dialog, let window, window.parent == nil,
               let parent = host?.desktop?.nsWindow, parent.isVisible,
@@ -124,8 +123,7 @@ extension SteamWindow {
     func resizeTo(width: CGFloat, height: CGFloat) {
         requestedSize = CGSize(width: width, height: height)
         guard let window else { return }
-        // Resizing an AppKit window grows it downward from its origin; Steam
-        // expects the top-left to stay put, as it does on Windows.
+        // Steam expects the top-left to stay put.
         let topLeft = NSPoint(x: window.frame.minX, y: window.frame.maxY)
         window.setContentSize(requestedSize)
         window.setFrameTopLeftPoint(topLeft)
@@ -133,11 +131,9 @@ extension SteamWindow {
         if role == .toast, requestedOrigin == nil { placeToast(window) }
     }
 
-    /// Places a menu against the window that opened it.
-    ///
-    /// Steam computes the offset as `menuLeft - parentWindow.screenX`, so the
-    /// coordinates are relative to the parent's top-left in screen space, and
-    /// the first argument is the parent's restore-details token.
+    /// Places a menu relative to the top-left of its parent, named by the
+    /// parent's restore-details token (Steam computes
+    /// `menuLeft - parentWindow.screenX`).
     func positionRelative(
         toWindowNamed parentName: String,
         x: CGFloat,
@@ -170,9 +166,8 @@ extension SteamWindow {
         return CGPoint(x: rect.minX, y: rect.minY)
     }
 
-    /// The display this window is measured against. A Mac with no display
-    /// attached has no screen at all, and Steam is answered with a nominal
-    /// 1920×1080 one.
+    /// The display this window is measured against; a nominal 1920×1080
+    /// when the Mac has none attached.
     private var measuredScreen: (frame: NSRect, visible: NSRect, scale: CGFloat) {
         let viewport = (role == .context || role == .toast) ? host?.toastViewport : nil
         let gameScreen = viewport.flatMap { viewport in

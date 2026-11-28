@@ -25,7 +25,7 @@ Sevoflurane 为 Mac 带来类似 Proton 的体验，在同一个 Steam 界面中
 - **启动：** 菜单栏和程序坞中的最近及已安装游戏、单次或永久渲染器选择，以及外部程序快速启动。
 - **游戏窗口（Dormison）：** 独立程序坞图标、游戏模式、可调整大小的固定分辨率窗口、Lanczos/MetalFX/Anime4K/CuNNy 放大、实时滤镜、帧率限制及 CPU/GPU/帧时间显示。
 - **输入与视频：** 支持震动的 Xbox/PlayStation 手柄，D3DMetal 上通过 MetalFX 实现 DLSS。Dormison 另支持原始鼠标、光标限制、原生 Win32 菜单、CPU 核心数限制及 H.264/HEVC 硬件解码。
-- **原生游戏：** 支持的引擎可安装 macOS 游戏并按游戏切换版本，也可转交 Steam for Mac；原生 NW.js 游戏保留 Steam 游戏时长和成就。
+- **原生游戏：** 支持的引擎可安装 macOS 游戏并按游戏切换版本；Steam for Mac 已安装的游戏直接取用其副本，无需重新下载；也可转交 Steam for Mac；NW.js 游戏（包括 RPG Maker MV 和 MZ）默认原生运行，保留 Steam 游戏时长和成就。
 - **游戏会话：** 保持显示器唤醒、终止卡住的游戏、清理进程、Steam 重连及 Discord 活动；Dormison 还可转发游戏自己的 Discord 状态。
 - **外部游戏：** Finder 启动 `.exe`、缩略图、安装程序跟踪、快速启动、非 Steam 游戏库条目、Steam Input、覆盖层及运行报告；提示内核驱动依赖。
 - **配置：** 可搜索的引擎和单游戏图形、输入、性能、DLL 及环境变量设置；可撤销的已知修复、依赖修复和 Proton 风格启动选项导入。
@@ -37,6 +37,12 @@ Sevoflurane 为 Mac 带来类似 Proton 的体验，在同一个 Steam 界面中
 - [详细参考](REFERENCE.zh-CN.md)。标有 Dormison 的功能需要该引擎。
 
 </details>
+
+## 有何不同
+
+- **Mac 版 Steam** 只列出有 Mac 版本的游戏。Sevoflurane 的游戏库还能安装并运行它们的 Windows 版本。
+- **CrossOver 等 Wine 前端**把 Windows 版 Steam 客户端当作又一个 Windows 程序运行，窗口由 Wine 绘制。Sevoflurane 让客户端留在后台，把 Steam、每款游戏及其设置显示在 Mac 窗口里。
+- **引擎：** Sevoflurane 自带 [Dormison](https://github.com/kageroumado/dormison)，一个自行维护的 Wine 分支，也可以改用已安装的 CrossOver。
 
 ## 其他信息
 

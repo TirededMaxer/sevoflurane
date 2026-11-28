@@ -3,19 +3,17 @@ import WebKit
 
 /// One of Steam's windows, hosted in a real `NSWindow`.
 ///
-/// Under CEF each popup Steam opens is an OS window it owns, and
-/// `SteamClient.Window` is the binding that drives it — show, hide, move,
-/// resize, close. Nothing else in the UI knows how a window is made, so
-/// pointing that one namespace at an `NSWindow` is enough to make Steam's own
-/// chrome, its context menus, and its window controls work unmodified.
+/// Under CEF each popup is an OS window driven through `SteamClient.Window`
+/// (show, hide, move, resize, close); pointing that one namespace at an
+/// `NSWindow` makes Steam's chrome, context menus and window controls work
+/// unmodified.
 @MainActor
 final class SteamWindow: NSObject {
     let webView: WKWebView
     private(set) var role: SteamWindowRole
     private(set) var name: String
 
-    /// Steam asks for this on windows whose close button should park them
-    /// rather than end them.
+    /// Set by Steam on windows whose close button hides rather than closes.
     private var hidesOnClose = false
     private var isClosed = false
     private var desktopShowTask: Task<Void, Never>?
@@ -33,17 +31,15 @@ final class SteamWindow: NSObject {
     /// it (a hiding window still reads as visible for a beat).
     var nsWindow: NSWindow? { window }
 
-    /// The hosting window's AppKit frame, for WebKit's window-frame delegate.
-    /// Steam's menu placement flips a flyout upward when `window.screenY` says
-    /// there is no room below, and WebKit answers that DOM API with a zero
-    /// rect unless the UI delegate supplies the real frame.
+    /// The hosting window's AppKit frame, for WebKit's window-frame delegate
+    /// (``SteamWebCoordinator``).
     var appKitFrame: CGRect {
         window?.frame ?? .zero
     }
 
-    /// Whether the hosting window is ordered in, for the `/windows` inventory.
-    /// A menu counts as visible only when faded in — it stays ordered in for
-    /// its whole life at alpha 0.
+    /// Whether the hosting window is ordered in. A menu and the game overlay
+    /// stay ordered in at alpha 0 so their pages keep rendering, and count as
+    /// visible only once faded in.
     var isWindowVisible: Bool {
         if usesOriginalGameOverlay { return false }
         guard let window, window.isVisible else { return false }
@@ -52,8 +48,6 @@ final class SteamWindow: NSObject {
         return !role.keepsPageVisibleWhenHidden || window.alphaValue > 0
     }
 
-    /// Whether an AppKit window is this popup's, for hit-testing an event's
-    /// window against the popup inventory.
     func ownsWindow(_ candidate: NSWindow) -> Bool {
         window === candidate
     }
@@ -65,9 +59,8 @@ final class SteamWindow: NSObject {
     private(set) var requestsInitialFullScreen = false
     private var enteredInitialFullScreen = false
 
-    /// Regions of the page the user may drag the window by, in web coordinates
-    /// with the origin at the top-left of the content. Steam marks them with
-    /// `-webkit-app-region: drag`; the desktop chrome script reports them here.
+    /// Regions the window may be dragged by, in web coordinates from the
+    /// content's top-left, reported by the chrome scripts.
     private var dragRegions: [CGRect] = []
     private var mouseMonitor: Any?
     private var pendingKeyboardPress: (() -> Void)?
@@ -96,19 +89,16 @@ final class SteamWindow: NSObject {
 
     // MARK: - Window lifecycle
 
-    /// Lets a genuinely on-screen window stop rendering when it is covered.
-    /// Deferred until the popup names itself, because until then every page is
-    /// an anonymous `about:blank` and the safe default is to keep rendering.
+    /// Lets a covered window stop rendering, per its role. Applied once the
+    /// popup names itself; until then it keeps rendering.
     private func applyOcclusionPolicy() {
         SteamWebHost.setOcclusionDetection(
             role.allowsOcclusionDetection && !isGamePopup && !occlusionDetectionSuspended, on: webView,
         )
     }
 
-    /// While suspended, the page stays visible to WebKit even when the window
-    /// is covered. A profile scenario needs its animation frames to keep
-    /// coming regardless of what sits in front of the window; nothing else
-    /// should ask for this.
+    /// Keeps the page visible to WebKit while covered, for benchmark runs
+    /// only.
     private var occlusionDetectionSuspended = false
 
     func suspendOcclusionDetection(_ suspended: Bool) {
@@ -116,12 +106,8 @@ final class SteamWindow: NSObject {
         applyOcclusionPolicy()
     }
 
-    /// Builds the `NSWindow` for this popup's role.
-    ///
-    /// The window starts hidden: Steam renders into a popup only after it is
-    /// told the popup exists, and asks for it to be shown afterwards with
-    /// `ShowWindow` or `BringToFront`. Creating it visible would flash an empty
-    /// frame before the UI paints.
+    /// Builds the `NSWindow` for this popup's role, hidden: Steam paints
+    /// first and asks for `ShowWindow` or `BringToFront` afterwards.
     func realize() {
         guard window == nil, role != .context else { return }
         guard !usesOriginalGameOverlay else { return }
@@ -132,9 +118,7 @@ final class SteamWindow: NSObject {
         window.delegate = self
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
-        // Steam's window model is the one that decides what exists: every
-        // window here is rebuilt from the page that opened it, so AppKit's
-        // own restoration has nothing to put back.
+        // Every window is rebuilt from the page that opened it.
         window.isRestorable = false
         applyRoleChrome(to: window)
         window.contentView = makeContentView(content: content)
@@ -175,6 +159,22 @@ final class SteamWindow: NSObject {
         }
     }
 
+    /// Builds the window again for `newRole`: the window class, level and
+    /// chrome all follow the role. The page stays loaded; the old window goes
+    /// without the close path, which would tell Steam the popup closed.
+    private func rebuild(as newRole: SteamWindowRole) {
+        role = newRole
+        applyOcclusionPolicy()
+        titleObservation = nil
+        if let old = window {
+            old.delegate = nil
+            old.orderOut(nil)
+            old.contentView = nil
+        }
+        window = nil
+        realize()
+    }
+
     /// The bare `NSWindow` for this popup's role, before any dressing.
     private func makeWindow(content: NSRect) -> NSWindow {
         if role == .toast {
@@ -193,10 +193,8 @@ final class SteamWindow: NSObject {
     private func makeContentView(content: NSRect) -> NSView {
         let container = SteamContentView(frame: content)
         container.owner = self
-        // Every window relays: WKWebView's own tracking is key-window gated,
-        // and with menus taking key, the desktop needs relayed hover exactly
-        // when a menu is up — that is what keeps its mouse-out logic (menu
-        // dismissal) alive.
+        // WKWebView's tracking is key-window gated, and the desktop needs
+        // hover while a menu holds key for its menu-dismissal logic.
         container.relaysHover = true
         if role.hasNativeFrame, role != .desktop, role != .bigPicture {
             webView.usePageIntegratedTitlebar()
@@ -211,27 +209,29 @@ final class SteamWindow: NSObject {
     var titleObservation: NSKeyValueObservation?
 
     // swiftlint:disable cyclomatic_complexity function_body_length
-    /// Answers one `SteamClient.Window` call. The return value crosses back to
-    /// the page as the resolution of the promise the UI is awaiting, so it must
-    /// stay JSON-representable.
-    ///
-    /// One case per call the shim routes here — the switch's size mirrors
-    /// Steam's API surface, not tangled logic, so the complexity metrics are
-    /// silenced rather than the switch split along artificial lines.
+    /// Answers one call the shim routes here: a `SteamClient.Window` method,
+    /// or a message of the app's own. The return value resolves the page's
+    /// promise, so it must stay JSON-representable.
     func perform(_ function: String, _ args: [Any]) -> Any? {
-        switch function {
-        case "ShowWindow", "SetKeyFocus", "MarkLastFocused", "SetForegroundWindow":
+        if let call = SteamSurface.WindowCall(rawValue: function) { return answer(call, args) }
+        performOwn(function, args)
+        return nil
+    }
+
+    /// Answers one of Steam's own window calls (``SteamSurface/WindowCall``).
+    private func answer(_ call: SteamSurface.WindowCall, _ args: [Any]) -> Any? {
+        let function = call.rawValue
+        switch call {
+        case .showWindow, .setKeyFocus, .markLastFocused, .setForegroundWindow:
             show(activating: true)
-        case "BringToFront":
-            // The argument is Steam's k_EWindowBringToFront* enum.
-            // `k_EWindowBringToFrontWithoutForcingOS` is 2 — the bundle's
-            // popup portal passes it for `bNoFocusWhenShown` windows (the
-            // hover supernavs), and giving those key focus blurs the desktop,
-            // whose blur handler dismisses the menu 30ms after it opens.
+        case .bringToFront:
+            // `k_EWindowBringToFrontWithoutForcingOS` (2) marks
+            // `bNoFocusWhenShown` windows (hover supernavs); giving those key
+            // blurs the desktop, which dismisses the menu 30ms after it opens.
             show(activating: (args.first as? NSNumber)?.intValue != 2)
-        case "HideWindow":
+        case .hideWindow:
             hide()
-        case "Close":
+        case .close:
             close()
         case "Minimize":
             // Steam minimizes the chat it just opened for a message so it
@@ -240,7 +240,7 @@ final class SteamWindow: NSObject {
             window?.miniaturize(nil)
         case "ToggleMaximize":
             window?.zoom(nil)
-        case "ToggleFullScreen":
+        case .toggleFullScreen:
             window?.toggleFullScreen(nil)
         case "MoveTo", "MoveToLocation":
             // A third argument carries the target monitor's scale factor,
@@ -251,9 +251,8 @@ final class SteamWindow: NSObject {
                let point = geometry(args, at: 0 ..< 2, from: function) {
                 moveTo(x: Self.clampedOffset(point[0]), y: Self.clampedOffset(point[1]))
             }
-        case "ResizeTo":
-            // Steam resizes the overlay to the whole screen; it follows the
-            // game's frame instead (`setOverlayActive`).
+        case .resizeTo:
+            // The overlay follows the game's frame, not Steam's full-screen size.
             if role != .gameOverlay, let size = geometry(args, at: 0 ..< 2, from: function) {
                 let size = Self.clampedSize(width: size[0], height: size[1])
                 resizeTo(width: size.width, height: size.height)
@@ -269,62 +268,64 @@ final class SteamWindow: NSObject {
                     height: size.height,
                 )
             }
-        case "SetMinSize":
+        case .setMinSize:
             if let size = geometry(args, at: 0 ..< 2, from: function) {
                 minimumSize = Self.clampedSize(width: size[0], height: size[1])
                 window?.contentMinSize = minimumSize ?? .zero
             }
-        case "SetMaxSize":
+        case .setMaxSize:
             if let size = geometry(args, at: 0 ..< 2, from: function) {
                 maximumSize = Self.clampedSize(width: size[0], height: size[1])
                 window?.contentMaxSize = maximumSize ?? .zero
             }
-        case "SetHideOnClose":
+        case .setHideOnClose:
             hidesOnClose = args.first as? Bool ?? false
-        case "SetWindowFlashing":
+        case .setWindowFlashing:
             if args.first as? Bool ?? false {
                 NSApp.requestUserAttention(.informationalRequest)
             }
-        case "IsWindowMinimized":
+        case .isWindowMinimized:
             return window?.isMiniaturized ?? false
-        case "IsWindowMaximized":
+        case .isWindowMaximized:
             return window?.isZoomed ?? false
-        case "GetWindowDimensions", "GetWindowDetails":
+        case .getWindowDimensions, .getWindowDetails:
             return dimensions()
-        case "GetDefaultMonitorDimensions":
+        case .getDefaultMonitorDimensions:
             return monitorDimensions()
-        case "GetMousePositionDetails":
+        case .getMousePositionDetails:
             let point = SteamScreenSpace.steamMouseLocation
             return ["x": point.x, "y": point.y]
-        case "DefaultMonitorHasFullscreenWindow":
+        case .defaultMonitorHasFullscreenWindow:
             return false
-        case "GetWindowRestoreDetails":
-            // Steam treats this as an opaque token and hands it back to
-            // `PositionWindowRelative` to say *which* window a menu is being
-            // placed against, so the name is what it needs to carry. Restoring
-            // geometry from it is AppKit's job, through frame autosave.
+        case .getWindowRestoreDetails:
+            // An opaque token Steam hands back to `PositionWindowRelative` to
+            // name the window a menu is placed against.
             return name
+        }
+        return nil
+    }
+
+    /// Takes one message of the shim or of an injected script.
+    private func performOwn(_ function: String, _ args: [Any]) {
+        switch function {
         case "__adopt":
             adopt(name: string(args, 0), parameters: string(args, 1))
         case "__dragRegions":
             dragRegions = rects(args.first)
         case "__openLocalDirectory":
-            // "Browse local files" and friends. Routed here by the shim; the
-            // client's own handler would open Wine's explorer.exe.
+            // "Browse local files"; the client's handler would open Wine's
+            // explorer.exe.
             if let target = SteamBottle.macURL(fromWindowsPath: string(args, 0)) {
                 Self.reveal(target)
             }
         case "__browseScreenshots":
-            // Steam's own handler opens the bottle's explorer.exe. The first
-            // argument is the game id in both routes; the screenshot handle
-            // the app menu passes with it names a file, and the folder is
-            // what "show on disk" means.
+            // The first argument is the game id in both routes; the folder is
+            // revealed rather than the screenshot the handle names.
             if let folder = SteamBottle.screenshots(forApp: string(args, 0)) {
                 Self.reveal(folder)
             }
         case "__openSoundSettings":
-            // The bottle's microphone panel configures a Wine device nobody
-            // speaks into; the input this app records from is the Mac's.
+            // The input recorded from is the Mac's, not the bottle's.
             if let panel = URL(
                 string: "x-apple.systempreferences:com.apple.Sound-Settings.extension",
             ) {
@@ -355,17 +356,13 @@ final class SteamWindow: NSObject {
                 NSWorkspace.shared.open(url)
             }
         case "__playMacBuild":
-            // The compat strip's "Play in Steam for Mac".
             if let appID = Int(string(args, 0)) {
                 MacBuildHandoff.playMacBuild(appID: appID)
             }
         case "__unreadChats":
-            // Tapped out of Steam's own unread-count post to the client
-            // (the shim's NATIVE_TAPS).
+            // The shim's NATIVE_TAPS.
             host?.noteUnreadChats((args.first as? NSNumber)?.intValue ?? 0)
         case "__gameAction":
-            // The context page's game-action subscription reporting launch
-            // progress (SteamWebHost.gameActionScript).
             host?.noteGameAction(
                 phase: string(args, 0),
                 appID: string(args, 1),
@@ -373,20 +370,15 @@ final class SteamWindow: NSObject {
                 actionID: string(args, 3),
             )
         case "__steamCallFailure":
-            // A SteamClient call the client refused, from its console
-            // (SteamWebHost.callFailureScript).
             host?.noteSteamCallFailure(string(args, 0))
         case "__installWizard":
-            // The context page's install-wizard subscription
-            // (SteamWebHost.installWizardScript): its state and app id.
             host?.noteInstallWizard(
                 state: (args.first as? NSNumber)?.intValue ?? 0,
                 appID: string(args, 1),
             )
         case "__jsError":
-            // A page-side error the shim's guard caught — the stack Steam's
-            // own error boundary swallows. Diagnostic for the intermittent
-            // library crash; goes to the event log a bug report attaches.
+            // A page error the shim's guard caught, with the stack Steam's
+            // error boundary swallows.
             host?.notePageError(string(args, 0))
         case "__embedBrowserView":
             guard name.isEmpty, let host, let id = args.last as? Int, id > 0,
@@ -407,32 +399,26 @@ final class SteamWindow: NSObject {
             host.popups.removeValue(forKey: ObjectIdentifier(webView))
             return true
         case "__bv":
-            // An identity, not a measurement — read as an integer so a stray
-            // `NaN` cannot trap `Int(_:)` on the way in.
+            // Read through NSNumber so a stray `NaN` cannot trap `Int(_:)`.
             performBrowserView(
                 id: (args.first as? NSNumber)?.intValue ?? 0,
                 method: string(args, 1),
                 args: Array(args.dropFirst(2)),
             )
         default:
-            // The rest of the namespace is window-manager plumbing with no
-            // AppKit counterpart (compositing mode, gamepad display scale, VR
-            // overlays). The UI calls them unconditionally.
+            // Steam's window-manager calls with no AppKit counterpart
+            // (``SteamSurface/WindowCall/unanswered``).
             break
         }
-        return nil
     }
 
     // swiftlint:enable cyclomatic_complexity function_body_length
 
     // MARK: - Adoption
 
-    /// Applies the identity Steam gave the popup, which only reaches us once
-    /// `window.open` has returned to the shim.
-    ///
-    /// `parameters` is the query of the `about:blank?…` URL the popup manager
-    /// opens; it carries the size limits and creation flags that the standard
-    /// window-features string has no room for.
+    /// Applies the identity Steam gave the popup, sent by the shim once
+    /// `window.open` returns. `parameters` is the query of the popup's
+    /// `about:blank?…` URL, carrying size limits and creation flags.
     func adopt(name: String, parameters: String) {
         guard window == nil else {
             // The 400ms orphan fallback won the race against Steam's real
@@ -462,8 +448,8 @@ final class SteamWindow: NSObject {
         }
         let query = URLComponents(string: "about:blank?" + parameters)?
             .queryItems ?? []
-        /// `Double("nan")` and `Double("inf")` both parse, and these values
-        /// become window sizes — the same trap as the shim's numbers.
+        // `Double("nan")` and `Double("inf")` both parse; these become
+        // window sizes.
         func value(_ key: String) -> CGFloat? {
             guard let raw = query.first(where: { $0.name == key })?.value,
                   let number = Double(raw), number.isFinite else { return nil }
@@ -486,10 +472,8 @@ final class SteamWindow: NSObject {
 
     // MARK: - Visibility
 
-    /// Whether a Steam-driven show of the login window arrived while the host
-    /// was deferring it (the onboarding wizard still up, or sign-in skipped).
-    /// The window is built and ready; ``SteamWebHost/releaseWindowHold()``
-    /// replays the show.
+    /// Whether a show of the login window arrived while the host deferred it;
+    /// ``SteamWebHost/releaseWindowHold()`` replays it.
     private(set) var showWasDeferredByHold = false
 
     func show(
@@ -526,9 +510,8 @@ final class SteamWindow: NSObject {
         }
         showWasDeferredByHold = false
         if host?.clientIsStopping == true, role != .dialog {
-            // The client on its way out asks for its windows once more; the
-            // library coming forward and taking key is not how a quit should
-            // look. What is already on screen stays; nothing new comes up.
+            // A stopping client asks for its windows once more; nothing new
+            // comes up.
             return
         }
         if let parkedDesktopContent {
@@ -684,12 +667,10 @@ final class SteamWindow: NSObject {
         }
     }
 
-    /// Puts the window away. A menu fades to nothing instead of ordering out:
-    /// its page must stay `document.visibilityState == "visible"`, because
-    /// Steam's popup state is synced to DOM visibility and the ~100ms gap
-    /// between `orderFront` and WebKit marking the page visible reads as "the
-    /// menu failed to appear" — the state flips back and a 30ms-delayed
-    /// effect hides the window. That loop was the supernav blink.
+    /// Puts the window away. A menu or the overlay fades to alpha 0 instead
+    /// of ordering out, keeping its page `visible`: Steam syncs popup state to
+    /// DOM visibility, and the ~100ms gap after `orderFront` reads as a menu
+    /// that failed to appear, which made the supernav blink.
     private func hide() {
         desktopShowWanted = false
         desktopShowActivating = false
@@ -711,12 +692,10 @@ final class SteamWindow: NSObject {
         host?.windowDidHide(self)
     }
 
-    /// Hides a menu the way Steam hides one itself: through the menu instance
-    /// this popup renders for. The instance's owner window draws a full-size
-    /// `ContextMenuMouseOverlay` for as long as it counts the menu as active;
-    /// closing the popup from this side leaves that overlay up, and every
-    /// click in the owner window dies on it. Answers whether an instance was
-    /// found to hide.
+    /// Hides a menu through the menu instance it renders for, which also
+    /// takes down the owner window's full-size `ContextMenuMouseOverlay`;
+    /// closing the popup from this side leaves that overlay eating every
+    /// click. Answers whether an instance was found.
     func hideThroughSteam() async -> Bool {
         let script = """
         (function () {
@@ -739,9 +718,8 @@ final class SteamWindow: NSObject {
         return await ((try? webView.evaluateJavaScript(script)) as? Bool) ?? false
     }
 
-    /// Ends the popup from our side. Closing the `NSWindow` alone would leave
-    /// Steam's popup manager holding a window it still believes is open, so the
-    /// browsing context is closed too and the page's own teardown follows.
+    /// Ends the popup from our side, closing the browsing context too so
+    /// Steam's popup manager does not keep it as open.
     func close() {
         guard !isClosed else { return }
         isClosed = true
@@ -784,16 +762,12 @@ final class SteamWindow: NSObject {
 
     // MARK: - Browser views
 
-    /// Steam's embedded web content (store, community, profile), which CEF
-    /// renders as a native child browser positioned over a placeholder in the
-    /// page. Here each one is a child web view over the window's own web view,
-    /// placed by the same bounds Steam computes.
+    /// Steam's embedded web content (store, community, profile), each a child
+    /// web view over this window's, placed by the bounds Steam computes.
     private var browserViews: [Int: BrowserViewChild] = [:]
 
-    /// Whether the desktop's native Store BrowserView has reached a settled
-    /// visible state. This is deliberately a WebKit lifecycle signal rather
-    /// than a Steam DOM selector, which changes frequently across Steam UI
-    /// releases.
+    /// Whether the Store BrowserView is settled and visible: a WebKit
+    /// lifecycle signal, which outlasts Steam's DOM selectors.
     var hasSettledStoreBrowserView: Bool {
         browserViews.values.contains {
             $0.isSettledAndVisible && $0.loadedHost?.contains("store.steampowered.com") == true
@@ -829,8 +803,7 @@ final class SteamWindow: NSObject {
                 hostPage: webView,
                 host: host,
             )
-            // Steam is about to load a web property into this view; mirror
-            // the client's session first so it paints signed in.
+            // Mirror the client's session first so the page paints signed in.
             WebSessionCookies.refresh()
             return
         }
@@ -843,7 +816,6 @@ final class SteamWindow: NSObject {
                 view.load(url)
             }
         case "bounds":
-            // A browser view's frame reaches AppKit too, by way of `NSView`.
             if let bounds = geometry(args, at: 0 ..< 4, from: "browser view bounds") {
                 view.setBounds(
                     x: bounds[0], y: bounds[1], width: bounds[2], height: bounds[3],
@@ -880,15 +852,10 @@ final class SteamWindow: NSObject {
         }
     }
 
-    /// Why a popup stopped existing.
-    ///
-    /// Steam learns a popup is gone from its document's `unload`, and the app
-    /// fires that itself (``SteamWebHost/notifyPopupUnloaded(named:)``). It is
-    /// owed for a popup whose own document went away while the context page
-    /// lives on, and it is poison for one that went because the page under it
-    /// is being torn down: the listeners go with the page, and running
-    /// `CPopup.OnClose` anyway tells Steam the user closed that window — which
-    /// for `SP DesktopLoginWindow` means quit.
+    /// Why a popup stopped existing, which decides whether the app fires its
+    /// `unload` (``SteamWebHost/notifyPopupUnloaded(named:)``). Never fire it
+    /// during page teardown: `CPopup.OnClose` then reads as the user closing
+    /// the window, which for `SP DesktopLoginWindow` means quit.
     enum DetachReason: Equatable {
         /// The popup's own document went away while the context page lives on:
         /// Steam closed it, or the user did through its close button.
@@ -911,7 +878,6 @@ final class SteamWindow: NSObject {
     }
 
     /// Drops the window and the page without asking the page to close itself.
-    /// Used when WebKit has already closed the browsing context.
     func detach(reason: DetachReason) {
         desktopShowWanted = false
         desktopShowActivating = false
@@ -937,8 +903,7 @@ final class SteamWindow: NSObject {
         host?.windowDidClose(self, reason: reason)
     }
 
-    /// Tells the popup its frame changed. Steam's popup manager listens for
-    /// these on its own window, exactly as CEF posts them.
+    /// Tells the popup its frame changed, as CEF posts it.
     private func notifyPage(_ message: String) {
         webView.evaluateJavaScript("window.postMessage('\(message)', '*')")
     }
@@ -969,19 +934,13 @@ final class SteamWindow: NSObject {
 
     // MARK: - Argument decoding
 
-    /// The named arguments as numbers AppKit can be given, or `nil` when any
-    /// of them is not.
+    /// The named arguments as finite numbers, or `nil` when any is not.
     ///
-    /// JavaScript numbers are doubles, so `NaN` and `Infinity` cross the shim
-    /// through `NSNumber` intact — and Steam produces them: a menu placed
-    /// against a window that has gone computes `menuLeft - parent.screenX`
-    /// against `undefined`. `-[NSWindow _reallySetFrame:]` *raises* on a
-    /// non-finite frame rather than ignoring it, and that exception unwinds
-    /// out of the Swift concurrency frame this shim call arrives on, which
-    /// skips the pop of the thread's executor-tracking record. The app then
-    /// segfaults on the next `@MainActor` isolation check — a different stack,
-    /// in WebKit, hours later. So a bad number is refused here, where the
-    /// blame still reads.
+    /// Steam sends `NaN` (a menu placed against a window that has gone).
+    /// `-[NSWindow _reallySetFrame:]` raises on a non-finite frame, and the
+    /// exception unwinds out of the Swift concurrency frame, skipping the pop
+    /// of its executor-tracking record; the app then segfaults hours later in
+    /// WebKit on the next `@MainActor` check.
     private func geometry(
         _ args: [Any], at indices: Range<Int>, from function: String,
     ) -> [CGFloat]? {

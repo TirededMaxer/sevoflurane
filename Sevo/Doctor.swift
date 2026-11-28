@@ -1,9 +1,8 @@
 import Foundation
 
-/// The support story: every environment detection plus client/bridge/daemon
-/// health, one ✔/✖ line each. `--json` is what a user
-/// pastes into an issue — no secrets (no account names, no tokens; bottle
-/// paths are fine).
+/// Every environment check plus client, bridge and daemon health, one ✔/✖
+/// line each. `--json` is pasted into issues, so it carries no tokens or
+/// account names.
 nonisolated enum Doctor {
     struct Check {
         let id: String
@@ -43,7 +42,8 @@ nonisolated enum Doctor {
         let detection = await SetupProbe.detect()
         let clientState = await ClientLifecycle.probeClient()
         let bottleProcesses = await ClientLifecycle.bottleProcessIDs()
-        let appStatus = await AppControl.status()
+        // Every report built from this is printed or pasted; the account name stops here.
+        let appStatus = await Self.withoutAccount(AppControl.status())
         // Probe the app's own link port only when the daemon does not already
         // vouch for the app, so a healthy attached app costs no extra request.
         let daemonReportsAttached = (appStatus?["app"] as? String) == "running"
@@ -87,10 +87,13 @@ nonisolated enum Doctor {
     /// Rosetta, the engine, the bottles and the Steam client installed in one.
     private static func provisioningChecks(from d: SetupDetection) -> [Check] {
         var checks: [Check] = []
-        checks.append(Check(
-            id: "rosetta", ok: d.rosetta, label: "Rosetta 2",
-            hint: "softwareupdate --install-rosetta", provisioning: true,
-        ))
+        // An Intel Mac runs the x86_64 stack natively and has no Rosetta to check.
+        if MacHardware.isAppleSilicon {
+            checks.append(Check(
+                id: "rosetta", ok: d.rosetta, label: "Rosetta 2",
+                hint: "softwareupdate --install-rosetta", provisioning: true,
+            ))
+        }
 
         checks.append(engineCheck(from: d))
 
@@ -210,8 +213,7 @@ nonisolated enum Doctor {
     /// Discord, the CLI symlink, the crash-dump rate and the client update pin.
     private static func hostChecks(from s: Snapshot) -> [Check] {
         var checks: [Check] = []
-        // Discord being closed is a state, not a fault: the check reports what
-        // presence has to work with and never fails the run.
+        // Informational: Discord being closed never fails the run.
         checks.append(Check(
             id: "discord", ok: true,
             label: DiscordPresence.isDiscordRunning()
@@ -279,11 +281,22 @@ nonisolated enum Doctor {
                 hint: provision.blocksClientStart
                     ? "the client stays down until this is fixed — sevo setup, "
                     + "or Settings › Engine › Try Again"
-                    : "sevo setup, or Settings › Engine › Repair",
+                    : "sevo setup, or Settings › Recovery › Repair Steam",
                 provisioning: true,
             ))
         }
         return checks
+    }
+
+    /// The daemon's status without the Steam account name it carries in
+    /// `signedInElsewhere`, which the app needs and a pasted report must not show.
+    static func withoutAccount(_ status: [String: Any]?) -> [String: Any]? {
+        guard var status else { return nil }
+        if var loss = status["signedInElsewhere"] as? [String: Any] {
+            loss["account"] = nil
+            status["signedInElsewhere"] = loss
+        }
+        return status
     }
 
     static func jsonReport(from s: Snapshot, checks: [Check]) -> [String: Any] {

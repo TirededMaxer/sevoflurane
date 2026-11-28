@@ -13,19 +13,15 @@ extension BottleSupervisor {
     }
 
     /// Whether a client that probes healthy has stopped answering on its main
-    /// thread: its services stay initialized and its page keeps answering while
-    /// that thread waits forever. The stall is sampled to a file beside the log
-    /// first, since the restart leaves nothing else to read. A stuck client
-    /// with no game running is restarted; with a game running it is reported,
-    /// since a restart takes Steam away from the game.
+    /// thread. The stall is sampled beside the log first; then the client is
+    /// restarted, or only reported while a game runs.
     func clientMainThreadIsStuck() async -> Bool {
         guard Date.now.timeIntervalSince(lastNativeProbe) >= MainThreadProbe.every else {
             return nativeSilences >= MainThreadProbe.silencesToAct
         }
         lastNativeProbe = .now
         guard let answer = await PageProbe.nativeAnswers() else {
-            // The page not answering is the page probe's case, not a stall;
-            // said once per streak so a page that is reloading does not fill the log.
+            // The page probe's case, logged once per streak.
             if !nativeProbeUnanswered {
                 nativeProbeUnanswered = true
                 log.log(.client, "the page gave no answer to the main-thread probe — asked again at the next probe")
@@ -35,9 +31,19 @@ extension BottleSupervisor {
         nativeProbeUnanswered = false
         guard answer.stuck else {
             nativeSilences = 0
+            stuckReported = false
             return false
         }
+        if nativeSilences == 0 { nativeSilentSince = .now }
         nativeSilences += 1
+        if stuckReported {
+            // Swept, sampled and reported already: the restart waits for the game.
+            if await Self.isGameRunning() { return true }
+            stuckReported = false
+            nativeSilences = 0
+            await restartClient(reason: "steam.exe stopped answering on its main thread")
+            return true
+        }
         log.log(
             .client,
             "steam.exe left a main-thread question unanswered: \(answer.silent.joined(separator: ", ")) "
@@ -45,10 +51,9 @@ extension BottleSupervisor {
         )
         guard nativeSilences >= MainThreadProbe.silencesToAct else { return false }
         if await sweptLostWakes() { return false }
-        if let sample = await StuckClientSample.capture() {
-            log.log(.client, "sampled the stuck steam.exe to \(sample.path)")
-        }
+        await keepStuckClientEvidence(.mainThread, since: nativeSilentSince ?? .now)
         if await Self.isGameRunning() {
+            stuckReported = true
             fault = .degraded("Steam stopped answering — restart the client when the game is done")
             transition(
                 logging: .supervisor,
@@ -61,10 +66,26 @@ extension BottleSupervisor {
         return true
     }
 
-    /// Asks msync+ for a lost-wake sweep before a stuck client is restarted or reported:
-    /// a game that exited while it set an object steam.exe waits on leaves that thread
-    /// asleep, and the sweep wakes it where a restart would take the client away. True
-    /// when it woke something, and the next probe asks the client again.
+    /// Samples a client that stopped answering and keeps the Wine log's end
+    /// and Steam's dumps beside the samples (``StuckClientSample``), then says
+    /// in the log what was kept and any known fault the Wine log names.
+    /// Returns once the samples are written, which bounds how long the
+    /// restart that follows is held back; that restart ends the processes
+    /// sampled.
+    ///
+    /// - Parameter began: When the first probe of the episode went unanswered.
+    func keepStuckClientEvidence(_ probe: StuckClientSample.Probe, since began: Date) async {
+        guard let kept = await StuckClientSample.capture(probe, began: began) else {
+            log.log(.client, "found no steam.exe or web helper to sample")
+            return
+        }
+        for line in StuckClientSample.lines(describing: kept) {
+            log.log(.client, line)
+        }
+    }
+
+    /// Asks msync+ to wake threads a dead game left asleep before a stuck
+    /// client is restarted; true when it woke something.
     private func sweptLostWakes() async -> Bool {
         guard case let .swept(report) = await MsyncSweep.run(), report.lostWakes > 0 else { return false }
         for line in report.lines { log.log(.client, line) }

@@ -1,22 +1,20 @@
 import AppKit
 
 extension AppDelegate {
-    /// `steam://` links from browsers and other apps and `sevoflurane://play`
-    /// from a game's Dock tile (CFBundleURLTypes), and
-    /// Windows executables opened with Sevoflurane from Finder
-    /// (CFBundleDocumentTypes).
+    /// `steam://` links, `sevoflurane://play` and `sevoflurane://settings` from
+    /// a game's Dock tile (CFBundleURLTypes), and Windows executables opened
+    /// from Finder (CFBundleDocumentTypes).
     ///
-    /// A link brings Steam's window up first, so the routed page has
-    /// somewhere to land; an executable opens the adoption panel instead,
-    /// which is the whole of what this app shows for a program of its own.
+    /// A link brings Steam's window up first so the routed page has somewhere
+    /// to land; an executable opens the adoption panel.
     func application(_: NSApplication, open urls: [URL]) {
         let programs = urls.filter(\.isFileURL)
         let links = urls.filter { $0.scheme?.lowercased() == "steam" }
         for url in urls where url.scheme?.lowercased() == "sevoflurane" {
             playFromDock(url)
         }
-        // Steam is held behind an unfinished setup; the link has nowhere to
-        // land yet, and the assistant is what gets it somewhere.
+        // Steam is held behind an unfinished setup, so the assistant comes up
+        // instead.
         if !links.isEmpty, setupWindow.show() {
             EventLog.shared.log(.window, "steam:// link while setup is unfinished — showing setup")
         } else if !links.isEmpty {
@@ -30,32 +28,69 @@ extension AppDelegate {
         }
     }
 
-    /// How long a Dock tile's launch waits for a client that is still coming
-    /// up: a cold boot, with Steam's stores, takes a minute or two.
+    /// How long a Dock tile's launch waits for a client still coming up: a cold
+    /// boot takes a minute or two.
     private static let dockLaunchBudget = Duration.seconds(300)
+    /// How long it waits for the helper, which a tile that started this app
+    /// finds still registering.
+    private static let dockHelperBudget = Duration.seconds(60)
 
-    /// A game's Dock tile, opened: its loader handed the open to
-    /// `sevoflurane://play/<id>`. The game starts the way its menu bar row
-    /// starts it; a Steam game waits for a client that can take the launch,
-    /// which is the whole of the wait when the tile also started this app.
+    /// A game's Dock tile, opened through `sevoflurane://play/<id>`. A running
+    /// game comes forward; otherwise a Steam game waits for a healthy client
+    /// and a Quick Launch program waits for the helper alone.
     private func playFromDock(_ url: URL) {
-        guard url.host() == "play", let id = Int(url.lastPathComponent) else { return }
+        guard let id = Int(url.lastPathComponent) else { return }
+        if url.host() == "settings" {
+            let name = host.libraryGames.first { $0.id == id }?.name ?? GameConfig.game(id).name ?? String(id)
+            EventLog.shared.log(.window, "Dock tile: settings of \(name)")
+            GameSettingsItem.open(id: id, name: name)
+            return
+        }
+        guard url.host() == "play" else { return }
+        // The tile's menu names a renderer for this one launch.
+        let renderer = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+            .queryItems?.first { $0.name == "renderer" }?.value.flatMap(Renderer.init(rawValue:))
         if setupWindow.show() {
             EventLog.shared.log(.window, "Dock tile for \(id) while setup is unfinished — showing setup")
             return
         }
         if AdoptedPrograms.isAdopted(id) {
             guard let entry = AdoptedPrograms.entry(id) else { return }
-            EventLog.shared.log(.client, "Dock tile: starting \(entry.name)")
-            (menuBarPopover?.quickLaunch ?? dockQuickLaunch).launch(entry)
+            Task(name: "Launch \(entry.name) from the Dock") {
+                if await RunningGame.activate(
+                    appID: id, exes: [entry.program.url.lastPathComponent],
+                    folder: entry.program.url.deletingLastPathComponent().lastPathComponent,
+                ) {
+                    EventLog.shared.log(.client, "Dock tile: \(entry.name) is running — brought forward")
+                    return
+                }
+                EventLog.shared.log(.client, "Dock tile: starting \(entry.name)")
+                let deadline = ContinuousClock.now + Self.dockHelperBudget
+                while await !DaemonService.isAnswering() {
+                    guard ContinuousClock.now < deadline else {
+                        EventLog.shared.log(.client, "Dock tile: \(entry.name) not started, the helper never answered")
+                        return
+                    }
+                    try? await Task.sleep(for: .seconds(1))
+                }
+                (menuBarPopover?.quickLaunch ?? dockQuickLaunch).launch(entry, renderer: renderer, origin: .dock)
+            }
             return
         }
         let name = host.libraryGames.first { $0.id == id }?.name
             ?? GameConfig.game(id).name ?? String(id)
-        EventLog.shared.log(.client, "Dock tile: starting \(name)")
-        // Steam for Mac starts a macOS build; no wait for the bottle's client.
-        if MacBuildHandoff.take(appID: id, name: name) { return }
+        // Steam for Mac starts a macOS build, a partner app a companion's
+        // downloads; no wait for the bottle's client.
+        if MacBuildHandoff.take(appID: id, name: name) || CompanionHandoff.take(appID: id) { return }
         Task(name: "Launch \(name) from the Dock") {
+            if await RunningGame.activate(
+                appID: id, exes: GameConfig.game(id).exes ?? [],
+                folder: SharedGames.installDirectory(appID: id)?.lastPathComponent,
+            ) {
+                EventLog.shared.log(.client, "Dock tile: \(name) is running — brought forward")
+                return
+            }
+            EventLog.shared.log(.client, "Dock tile: starting \(name)")
             let deadline = ContinuousClock.now + Self.dockLaunchBudget
             while supervisor.health != .healthy {
                 guard ContinuousClock.now < deadline else {
@@ -65,17 +100,14 @@ extension AppDelegate {
                 try? await Task.sleep(for: .seconds(1))
             }
             ActivationPolicy.claimRightForALaunch()
-            await supervisor.launch(appID: id, name: name)
+            await supervisor.launch(appID: id, name: name, renderer: renderer)
         }
     }
 
-    /// The Dock tile's menu (``DockMenu``), built anew each time the Dock
-    /// asks for it, which keeps every change to it inside the moment the Dock
-    /// reads it.
+    /// The Dock tile's menu (``DockMenu``), built anew each time the Dock asks.
     func applicationDockMenu(_: NSApplication) -> NSMenu? {
         host.menuMirror?.refresh()
         guard isRuntimeStarted, !setupWindow.isUnfinished else { return nil }
-        // The next opening reads a list a game played since then has moved.
         host.refreshRecentGames()
         let entries = DockMenu.entries(
             recentGames: host.recentGames,
@@ -144,8 +176,7 @@ extension AppDelegate {
             host.openFriends()
             return
         }
-        // The page opens in Steam's window, which comes up first so the route
-        // has somewhere to land.
+        // Steam's window comes up first so the route has somewhere to land.
         host.showSteam()
         host.executeSteamURL(url)
     }
@@ -157,8 +188,7 @@ extension AppDelegate {
         host.menuMirror?.setFriendsStatus(status)
     }
 
-    /// Shows the adoption panel, or holds the program until the app is past
-    /// setup and has a bottle to offer it.
+    /// Shows the adoption panel, or holds the program until setup is finished.
     private func openWindowsProgram(_ url: URL) {
         guard isRuntimeStarted, !setupWindow.isUnfinished else {
             pendingPrograms.append(url)
@@ -182,13 +212,12 @@ extension AppDelegate {
         _ app: NSApplication,
         hasVisibleWindows appKitSeesWindows: Bool,
     ) -> Bool {
-        // AppKit's own count of visible windows is in the line because it is
-        // usually wrong here (parked pages and menus count) and its being
-        // wrong the other way is what would make a Dock click do nothing.
+        // AppKit's count is logged because it is usually wrong here (parked
+        // pages and menus count).
         let seen = "AppKit counts \(appKitSeesWindows ? "visible windows" : "no visible window"), "
             + "policy \(NSApp.activationPolicy() == .regular ? "regular" : "accessory")"
-        // Steam's windows are held behind an unfinished setup, so the window
-        // a reopen can actually bring up is the assistant's.
+        // Steam's windows are held behind an unfinished setup, so the assistant
+        // comes up.
         if setupWindow.show() {
             EventLog.shared.log(.window, "reopen request (Dock icon or Finder) — setup is unfinished; showing it (\(seen))")
             return false

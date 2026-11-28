@@ -43,6 +43,13 @@
 			remoteGlobalIDString = 0BAA000000000000000F0006;
 			remoteInfo = sevo;
 		};
+		0BAA0000000000000011000E /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0B33EFD230290E5E00182A68 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 0BAA00000000000000110002;
+			remoteInfo = SevofluraneDockTile;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -72,6 +79,15 @@
 			);
 			name = "Embed sevo";
 		};
+		0BAA0000000000000011000B /* Embed Dock tile plug-in */ = {
+			isa = PBXCopyFilesBuildPhase;
+			dstPath = "";
+			dstSubfolder = PlugIns;
+			files = (
+				0BAA0000000000000011000C /* SevofluraneDockTile.docktileplugin in Embed Dock tile plug-in */,
+			);
+			name = "Embed Dock tile plug-in";
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
@@ -80,6 +96,7 @@
 		0BAA000000000000000D0001 /* SevofluraneDaemon */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = SevofluraneDaemon; sourceTree = BUILT_PRODUCTS_DIR; };
 		0BAA000000000000000E0001 /* SevofluraneThumbnail.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = SevofluraneThumbnail.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		0BAA000000000000000F0002 /* sevo */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = sevo; sourceTree = BUILT_PRODUCTS_DIR; };
+		0BAA00000000000000110001 /* SevofluraneDockTile.docktileplugin */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SevofluraneDockTile.docktileplugin; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -96,6 +113,13 @@
 				Info.plist,
 			);
 			target = 0BAA000000000000000E0002 /* SevofluraneThumbnail */;
+		};
+		0BAA0000000000000011000F /* Exceptions for "SevofluraneDockTile" folder in "SevofluraneDockTile" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 0BAA00000000000000110002 /* SevofluraneDockTile */;
 		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
@@ -159,6 +183,14 @@
 			path = Supervision;
 			sourceTree = "<group>";
 		};
+		0BAA00000000000000110003 /* SevofluraneDockTile */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				0BAA0000000000000011000F /* Exceptions for "SevofluraneDockTile" folder in "SevofluraneDockTile" target */,
+			);
+			path = SevofluraneDockTile;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -189,6 +221,13 @@
 				0BAA000000000000000F0003 /* ArgumentParser in Frameworks */,
 			);
 		};
+		0BAA00000000000000110006 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -201,6 +240,7 @@
 				0BAA000000000000000D0005 /* SevofluraneDaemon */,
 				0BAA000000000000000F0009 /* Sevo */,
 				0BAA000000000000000E0003 /* SevofluraneThumbnail */,
+				0BAA00000000000000110003 /* SevofluraneDockTile */,
 				0B33EFEA30290E6100182A68 /* SevofluraneTests */,
 				0BAA000000000000000E0004 /* Shared */,
 				0B33EFDB30290E5E00182A68 /* Products */,
@@ -214,6 +254,7 @@
 				0BAA000000000000000D0001 /* SevofluraneDaemon */,
 				0BAA000000000000000F0002 /* sevo */,
 				0BAA000000000000000E0001 /* SevofluraneThumbnail.appex */,
+				0BAA00000000000000110001 /* SevofluraneDockTile.docktileplugin */,
 				0B33EFE730290E6100182A68 /* SevofluraneTests.xctest */,
 			);
 			name = Products;
@@ -226,6 +267,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 0B33EFFB30290E6100182A68 /* Build configuration list for PBXNativeTarget "Sevoflurane" */;
 			buildPhases = (
+				0BAA00000000000000200001 /* Boundary lint */,
 				0B33EFD630290E5E00182A68 /* Sources */,
 				0B33EFD730290E5E00182A68 /* Frameworks */,
 				0B33EFD830290E5E00182A68 /* Resources */,
@@ -234,6 +276,7 @@
 				0BAA000000000000000D0010 /* Name the helper */,
 				0BAA000000000000000F0007 /* Embed sevo */,
 				0BAA000000000000000E000B /* Embed Foundation Extensions */,
+				0BAA0000000000000011000B /* Embed Dock tile plug-in */,
 			);
 			buildRules = (
 			);
@@ -241,6 +284,7 @@
 				0BAA000000000000000D000E /* PBXTargetDependency */,
 				0BAA000000000000000F000B /* PBXTargetDependency */,
 				0BAA000000000000000E000D /* PBXTargetDependency */,
+				0BAA0000000000000011000D /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				0B33EFDC30290E5E00182A68 /* Sevoflurane */,
@@ -341,6 +385,24 @@
 			productReference = 0BAA000000000000000F0002 /* sevo */;
 			productType = "com.apple.product-type.tool";
 		};
+		0BAA00000000000000110002 /* SevofluraneDockTile */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0BAA00000000000000110008 /* Build configuration list for PBXNativeTarget "SevofluraneDockTile" */;
+			buildPhases = (
+				0BAA00000000000000110005 /* Sources */,
+				0BAA00000000000000110006 /* Frameworks */,
+				0BAA00000000000000110007 /* Resources */,
+			);
+			buildRules = (
+			);
+			fileSystemSynchronizedGroups = (
+				0BAA00000000000000110003 /* SevofluraneDockTile */,
+			);
+			name = SevofluraneDockTile;
+			productName = SevofluraneDockTile;
+			productReference = 0BAA00000000000000110001 /* SevofluraneDockTile.docktileplugin */;
+			productType = "com.apple.product-type.bundle";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -382,6 +444,7 @@
 				0B33EFD930290E5E00182A68 /* Sevoflurane */,
 				0BAA000000000000000D0007 /* SevofluraneDaemon */,
 				0BAA000000000000000E0002 /* SevofluraneThumbnail */,
+				0BAA00000000000000110002 /* SevofluraneDockTile */,
 				0BAA000000000000000F0006 /* sevo */,
 				0B33EFE630290E6100182A68 /* SevofluraneTests */,
 			);
@@ -404,9 +467,26 @@
 			files = (
 			);
 		};
+		0BAA00000000000000110007 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		0BAA00000000000000200001 /* Boundary lint */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			name = "Boundary lint";
+			shellPath = /bin/zsh;
+			shellScript = (
+				"\"$SRCROOT/Tools/boundary-lint.sh\"",
+				"",
+			);
+		};
 		0BAA000000000000000C0002 /* Embed engine */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -465,6 +545,13 @@
 			files = (
 			);
 		};
+		0BAA00000000000000110005 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -487,6 +574,11 @@
 			isa = PBXTargetDependency;
 			target = 0BAA000000000000000F0006 /* sevo */;
 			targetProxy = 0BAA000000000000000F0005 /* PBXContainerItemProxy */;
+		};
+		0BAA0000000000000011000D /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 0BAA00000000000000110002 /* SevofluraneDockTile */;
+			targetProxy = 0BAA0000000000000011000E /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -651,7 +743,7 @@
 				CODE_SIGN_ENTITLEMENTS = Sevoflurane/Microphone.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 71;
+				CURRENT_PROJECT_VERSION = 72;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = 52K336H235;
 				ENABLE_APP_SANDBOX = NO;
@@ -669,7 +761,7 @@
 					"@executable_path/../Frameworks",
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = "1.7.0-fork.15";
+				MARKETING_VERSION = "1.16.0-fork.16";
 				PRODUCT_BUNDLE_IDENTIFIER = glass.kagerou.sevoflurane.debug;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -689,7 +781,7 @@
 				CODE_SIGN_ENTITLEMENTS = Sevoflurane/Microphone.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 71;
+				CURRENT_PROJECT_VERSION = 72;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = 52K336H235;
 				ENABLE_APP_SANDBOX = NO;
@@ -706,7 +798,7 @@
 					"@executable_path/../Frameworks",
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = "1.7.0-fork.15";
+				MARKETING_VERSION = "1.16.0-fork.16";
 				PRODUCT_BUNDLE_IDENTIFIER = glass.kagerou.sevoflurane;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -723,13 +815,13 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 71;
+				CURRENT_PROJECT_VERSION = 72;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = 52K336H235;
 				GENERATE_INFOPLIST_FILE = YES;
 				LM_SKIP_METADATA_EXTRACTION = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = "1.7.0-fork.15";
+				MARKETING_VERSION = "1.16.0-fork.16";
 				PRODUCT_BUNDLE_IDENTIFIER = glass.kagerou.sevoflurane.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -745,13 +837,13 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 71;
+				CURRENT_PROJECT_VERSION = 72;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = 52K336H235;
 				GENERATE_INFOPLIST_FILE = YES;
 				LM_SKIP_METADATA_EXTRACTION = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = "1.7.0-fork.15";
+				MARKETING_VERSION = "1.16.0-fork.16";
 				PRODUCT_BUNDLE_IDENTIFIER = glass.kagerou.sevoflurane.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -803,7 +895,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = SevofluraneThumbnail/SevofluraneThumbnail.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 71;
+				CURRENT_PROJECT_VERSION = 72;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = 52K336H235;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -817,7 +909,7 @@
 					"@executable_path/../../../../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = "1.7.0-fork.15";
+				MARKETING_VERSION = "1.16.0-fork.16";
 				PRODUCT_BUNDLE_IDENTIFIER = glass.kagerou.sevoflurane.debug.thumbnail;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -833,7 +925,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = SevofluraneThumbnail/SevofluraneThumbnail.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 71;
+				CURRENT_PROJECT_VERSION = 72;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = 52K336H235;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -847,7 +939,7 @@
 					"@executable_path/../../../../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = "1.7.0-fork.15";
+				MARKETING_VERSION = "1.16.0-fork.16";
 				PRODUCT_BUNDLE_IDENTIFIER = glass.kagerou.sevoflurane.thumbnail;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -885,6 +977,60 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SWIFT_UPCOMING_FEATURE_NONISOLATED_NONSENDING_BY_DEFAULT = YES;
+			};
+			name = Release;
+		};
+		0BAA00000000000000110009 /* Debug configuration for PBXNativeTarget "SevofluraneDockTile" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = "arm64 x86_64";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 72;
+				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_TEAM = 52K336H235;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = SevofluraneDockTile/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Sevoflurane Dock Tile";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = "1.16.0-fork.16";
+				ONLY_ACTIVE_ARCH = NO;
+				PRODUCT_BUNDLE_IDENTIFIER = glass.kagerou.sevoflurane.debug.docktile;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				WRAPPER_EXTENSION = docktileplugin;
+			};
+			name = Debug;
+		};
+		0BAA0000000000000011000A /* Release configuration for PBXNativeTarget "SevofluraneDockTile" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = "arm64 x86_64";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 72;
+				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_TEAM = 52K336H235;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = SevofluraneDockTile/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Sevoflurane Dock Tile";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = "1.16.0-fork.16";
+				ONLY_ACTIVE_ARCH = NO;
+				PRODUCT_BUNDLE_IDENTIFIER = glass.kagerou.sevoflurane.docktile;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				WRAPPER_EXTENSION = docktileplugin;
 			};
 			name = Release;
 		};
@@ -937,6 +1083,15 @@
 				0BAA000000000000000F000F /* Debug configuration for PBXNativeTarget "sevo" */,
 				0BAA000000000000000F0010 /* Release configuration for PBXNativeTarget "sevo" */,
 			);
+			defaultConfigurationName = Release;
+		};
+		0BAA00000000000000110008 /* Build configuration list for PBXNativeTarget "SevofluraneDockTile" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0BAA00000000000000110009 /* Debug configuration for PBXNativeTarget "SevofluraneDockTile" */,
+				0BAA0000000000000011000A /* Release configuration for PBXNativeTarget "SevofluraneDockTile" */,
+			);
+			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */

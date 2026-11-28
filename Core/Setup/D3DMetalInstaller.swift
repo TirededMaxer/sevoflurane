@@ -1,43 +1,68 @@
 import AppKit
+import CryptoKit
 import Foundation
+import Security
 
 /// Adds Apple's D3DMetal to a managed engine from the user's own copy of the
 /// Game Porting Toolkit.
 ///
-/// Apple's evaluation environment is not ours to redistribute, so the managed
-/// engine ships without it and the user points the app at the disk image they
-/// downloaded — the same arrangement Whisky uses. What lands on disk is what
-/// Apple's own Read Me says to install: `redist/lib/` copied over the engine's
-/// `lib/`, which is the framework, the Windows DLLs, and the Wine unix
-/// libraries that bind them.
+/// Apple's evaluation environment is not redistributable, so the user points
+/// the app at the disk image they downloaded, as with Whisky. What lands is
+/// what Apple's Read Me installs: `redist/lib/` (the framework, the Windows
+/// DLLs and the Wine unix libraries that bind them).
 ///
-/// More than one version can be installed at once. They live side by side
-/// under `d3dmetal/<version>/`, keeping Apple's own directory shape — the
-/// `.so` files there are symlinks into `../../external/`, so a layout that
-/// splits them from the framework leaves them dangling. Activating a version
-/// copies those two directories into the Wine tree, where the links resolve
-/// exactly as Apple intends.
-///
-/// The newest installed version is the one a game gets unless the user says
-/// otherwise: Apple ships releases and betas in parallel, and the beta is
-/// where the Direct3D 12 work lands.
+/// Versions live side by side under `d3dmetal/<version>/` in Apple's own
+/// shape: the `.so` files are symlinks into `../../external/`, so splitting
+/// them from the framework leaves them dangling. The newest installed version
+/// is the default, a beta of the next release included, because the betas
+/// are where the Direct3D 12 work lands.
 nonisolated enum D3DMetalInstaller {
     struct Installed: Equatable, Sendable, Comparable {
         /// As Apple names it: "3.0", "4.0 beta 2".
         let version: String
         let root: URL
 
-        /// Newest last. A beta of the same number sorts *after* its release,
-        /// because that is the order the work lands in.
+        /// Newest last, in the order Apple ships them: `3.0`, `4.0 beta 1`,
+        /// `4.0 beta 2`, `4.0`. A release follows its own betas.
         static func < (lhs: Installed, rhs: Installed) -> Bool {
-            lhs.version.compare(rhs.version, options: .numeric) == .orderedAscending
+            D3DMetalInstaller.isOlder(lhs.version, than: rhs.version)
         }
     }
 
-    enum InstallError: Error, CustomStringConvertible {
+    /// Whether toolkit version `lhs` shipped before `rhs`. A name that is no
+    /// version sorts by its text.
+    static func isOlder(_ lhs: String, than rhs: String) -> Bool {
+        guard let left = parts(of: lhs), let right = parts(of: rhs) else {
+            return lhs.compare(rhs, options: .numeric) == .orderedAscending
+        }
+        for index in 0 ..< max(left.numbers.count, right.numbers.count) {
+            let l = index < left.numbers.count ? left.numbers[index] : 0
+            let r = index < right.numbers.count ? right.numbers[index] : 0
+            if l != r { return l < r }
+        }
+        switch (left.beta, right.beta) {
+        case let (l?, r?): return l < r
+        case (.some, nil): return true
+        case (nil, _): return false
+        }
+    }
+
+    /// `4.0 beta 2` as its numbers and its beta; nil for any other shape.
+    private static func parts(of version: String) -> (numbers: [Int], beta: Int?)? {
+        guard let match = version.wholeMatch(of: /(\d+(?:\.\d+)*)(?: beta (\d+))?/) else { return nil }
+        return (match.1.split(separator: ".").compactMap { Int($0) }, match.2.flatMap { Int($0) })
+    }
+
+    enum InstallError: Error, CustomStringConvertible, Equatable {
         case notAToolkit(String)
         case attachFailed(String)
         case copyFailed(String)
+        /// A file that is not Apple's: unsigned or re-signed native code, a
+        /// link that leaves the image, or a Windows DLL unlike the version's.
+        case notApples(String)
+        /// A version found in a watched folder that this build has no record
+        /// of, so nothing vouches for its Windows half.
+        case unknownVersionFound(String)
 
         var description: String {
             switch self {
@@ -46,15 +71,52 @@ nonisolated enum D3DMetalInstaller {
                     + "(no redist/lib/external/D3DMetal.framework inside)"
             case let .attachFailed(detail): "could not open the disk image: \(detail)"
             case let .copyFailed(detail): "could not install D3DMetal: \(detail)"
+            case let .notApples(file):
+                "\(file) in this disk image is not Apple's. Download the toolkit from developer.apple.com again."
+            case let .unknownVersionFound(version):
+                "Version \(version) is new to Sevoflurane, so it was not installed on its own. "
+                    + "If you downloaded it from Apple, add it with Choose the File."
             }
         }
     }
 
-    /// Where toolkits live: one store for every engine, in an engine's layout
-    /// (`d3dmetal/<version>`), and the versions CrossOver is pointed at through
-    /// ``CrossOverShadow``. A managed engine holds only the version staging places in its
-    /// Wine tree, so an engine that arrives new — an update, the copy an app carries — finds
-    /// the user's toolkits already there, and none ships with an engine.
+    /// How a toolkit reached the installer.
+    enum Origin: Sendable {
+        /// The user picked this file, or the app downloaded it from Apple.
+        case chosen
+        /// A watched folder turned it up. Any site can put a file with the
+        /// right name in Downloads, so only a version whose Windows DLLs are
+        /// on record installs this way.
+        case foundInFolder
+    }
+
+    /// The Windows programs of the versions on record, by their path under
+    /// `redist/lib` and SHA-256. macOS checks the image's native code against
+    /// Apple's signature; nothing but this table speaks for a PE file, so a
+    /// version on record holds exactly these and no other, anywhere.
+    static let knownWindowsHalves: [String: [String: String]] = [
+        "3.0": [
+            "wine/x86_64-windows/atidxx64.dll": "bd004dd9e41415b0e1395d51a2ded762a02c7731491e74ed6076f3648ae9ea7f",
+            "wine/x86_64-windows/d3d10.dll": "d316848cc78301829e6031b60c6f558716cdc74c440df72935968160253c03a5",
+            "wine/x86_64-windows/d3d11.dll": "05fa6f700fb5ee5561dc3a46d98f0aed845d4fa8ab274bff1dc604b0b3f6edd1",
+            "wine/x86_64-windows/d3d12.dll": "27dcf69bedb20ed557a83953e356ab2477b688c2a2c631f880b7583f30ff0705",
+            "wine/x86_64-windows/dxgi.dll": "249711d3d786a9b0bb7c3558f36e472ab07ee21b8dbf118e34c975046832f9a2",
+            "wine/x86_64-windows/nvapi64.dll": "8e1e6cde85551360d7a061a09445500f3c38805651502f3be65049d937c6960c",
+            "wine/x86_64-windows/nvngx-on-metalfx.dll": "d7c0df74d9bb4de5e2a3cc357b2309148fd3fdc824fe7941e4d789dbd072ff99",
+        ],
+        "4.0 beta 2": [
+            "wine/x86_64-windows/d3d10.dll": "14c84a364a1260497f0a5117ef8efd6e228764ab139a67af1127e8bd013c48c7",
+            "wine/x86_64-windows/d3d11.dll": "303b2bb41efa30c890e2e93d39c3d3c565c8557e069eee832f2cb8a37bd4ec26",
+            "wine/x86_64-windows/d3d12.dll": "1b7a02cb37ec6b484e2aaa76b5ec9cbb47e63aeec29dbe087d5d1589a3347cfb",
+            "wine/x86_64-windows/dxgi.dll": "522a8b37216afb09e614489d88a74118076f4d7e08d2b289df6a6eb6f3e817af",
+            "wine/x86_64-windows/nvapi64.dll": "05eedf19e75c6b4c0dce918577aa6ca3fe5da79d04e42145cf66f498fad3556a",
+            "wine/x86_64-windows/nvngx-on-metalfx.dll": "f6bc9d77fd1e898fec8c6339d367bd8e0f338992c9c0c66d59b30c6e9e0743e4",
+        ],
+    ]
+
+    /// The one toolkit store for every engine, in an engine's layout
+    /// (`d3dmetal/<version>`), so a newly installed engine finds the user's
+    /// toolkits; CrossOver reaches it through ``CrossOverShadow``.
     static let sharedRoot = AppIdentity.supportFolder
         .appendingPathComponent("D3DMetal")
 
@@ -78,8 +140,7 @@ nonisolated enum D3DMetalInstaller {
         /// How many engines' copies went to the Trash.
         var trashedFrom = 0
 
-        /// One line for what moved and one for what went to the Trash, each
-        /// version named once however many engines carried it.
+        /// One line for what moved and one for what went to the Trash.
         var logLines: [String] {
             var lines: [String] = []
             if !moved.isEmpty {
@@ -102,10 +163,8 @@ nonisolated enum D3DMetalInstaller {
         }
     }
 
-    /// Empties the toolkits engines carry in their own `d3dmetal/` into the store: engines
-    /// installed before the store was shared, and releases that shipped one. A version the
-    /// store lacks is moved into it; the engine's copy of one it already has goes to the
-    /// Trash, since the store's is the one every lookup reads.
+    /// Moves the toolkits engines carry in their own `d3dmetal/` into the
+    /// store, trashing an engine's copy of a version the store already has.
     @discardableResult
     static func adoptEngineToolkits(from engines: [URL], into store: URL = store) -> Adoption {
         let manager = FileManager.default
@@ -132,7 +191,7 @@ nonisolated enum D3DMetalInstaller {
             if trashedHere { trashedFrom += 1 }
         }
         func ordered(_ versions: Set<String>) -> [String] {
-            versions.sorted { $0.compare($1, options: .numeric) == .orderedAscending }
+            versions.sorted { isOlder($0, than: $1) }
         }
         return Adoption(moved: ordered(moved), movedFrom: movedFrom, trashed: ordered(trashed), trashedFrom: trashedFrom)
     }
@@ -161,17 +220,13 @@ nonisolated enum D3DMetalInstaller {
         installed.root.appendingPathComponent("lib/wine/x86_64-windows")
     }
 
-    /// Puts a version's macOS side into the Wine tree that loads it: the
-    /// framework beside the `.so` stubs that link to it, at the relative
-    /// paths Apple's own instructions assume (`ditto redist/lib/ .`).
-    ///
-    /// The stubs are symlinks to `lib/external/libd3dshared.dylib`, so the
-    /// copy in the tree is the D3DMetal a game runs whatever the picker
-    /// says — every boot re-asserts it through ``EngineRenderers/stage``.
+    /// Copies a version's macOS side (the framework and the `.so` stubs that
+    /// link to it) into the Wine tree at Apple's relative paths. The tree's
+    /// copy is what a game runs; every boot re-asserts it through
+    /// ``EngineRenderers/stage``.
     static func place(_ installed: Installed, inEngine engine: URL) throws {
         let wineLib = engine.appendingPathComponent("wine/lib")
-        // A store that is not an engine has no Wine tree to populate: the
-        // shadow tree points at the version's own directory instead.
+        // The store has no Wine tree; its shadow tree points at the version.
         guard FileManager.default.fileExists(
             atPath: engine.appendingPathComponent("wine").path,
         ) else { return }
@@ -189,10 +244,8 @@ nonisolated enum D3DMetalInstaller {
         }
     }
 
-    /// Whether the Wine tree holds this version: the bridge dylib and the
-    /// framework binary are the two files that differ between versions, and
-    /// both are compared byte for byte. A tree swapped by hand answers false
-    /// and is put right at the next boot.
+    /// Whether the Wine tree holds this version, comparing byte for byte the
+    /// two files that differ between versions.
     static func isPlaced(_ installed: Installed, inEngine engine: URL) -> Bool {
         let manager = FileManager.default
         let tree = engine.appendingPathComponent("wine/lib/external")
@@ -213,15 +266,13 @@ nonisolated enum D3DMetalInstaller {
 
     // MARK: - On-disk truth
 
-    /// The version whose **macOS half** is in the Wine tree right now, matched
-    /// by content — the truth the picker's record is checked against.
+    /// The version whose **macOS half** is in the Wine tree, matched by content.
     static func placedMacOSVersion(inEngine engine: URL) -> Installed? {
         placementCandidates(inEngine: engine).first { isPlaced($0, inEngine: engine) }
     }
 
     /// The version whose **Windows half** (the PE DLLs) fills the engine's
-    /// canonical tree, matched by content. `nil` when nothing matches — a
-    /// crossed tree, or one a non-D3DMetal renderer staged.
+    /// tree, matched by content, or `nil` when none matches.
     static func placedWindowsVersion(inEngine engine: URL) -> Installed? {
         let canonical = engine.appendingPathComponent("wine/lib/wine/x86_64-windows")
         let manager = FileManager.default
@@ -240,9 +291,7 @@ nonisolated enum D3DMetalInstaller {
         }
     }
 
-    /// The versions a Wine tree's contents are matched against: any the
-    /// engine carries in its own `d3dmetal/`, then the shared store's, which
-    /// is where an engine's toolkits are moved to.
+    /// The engine's own `d3dmetal/` versions, then the shared store's.
     private static func placementCandidates(inEngine engine: URL) -> [Installed] {
         let own = installed(inEngine: engine)
         return own + installed(inEngine: store).filter { shared in
@@ -250,8 +299,8 @@ nonisolated enum D3DMetalInstaller {
         }
     }
 
-    /// What is actually in the tree, both halves. `halvesAgree` false is the
-    /// crossed state that silently kills the client 14 s into boot.
+    /// Both halves in the tree. `halvesAgree` false is the crossed state that
+    /// silently kills the client 14 s into boot.
     struct Placement: Equatable {
         let macOS: String?
         let windows: String?
@@ -265,15 +314,13 @@ nonisolated enum D3DMetalInstaller {
         )
     }
 
-    /// The bridge dylib inside a managed engine's Wine tree — the file the
-    /// `.so` stubs resolve to, and the one ntdll opens by path.
+    /// The bridge dylib the `.so` stubs resolve to and ntdll opens by path.
     static func bridgeLibrary(inEngine engine: URL) -> URL {
         engine.appendingPathComponent("wine/lib/external/libd3dshared.dylib")
     }
 
-    /// The version a game gets: the user's choice when it is still
-    /// installed, otherwise the newest — unless they have asked for the
-    /// engine's own, which is a choice and not an absence.
+    /// The version a game gets: the user's choice when still installed,
+    /// otherwise the newest, or `nil` when they chose the engine's own.
     static func active(inEngine engine: URL, preferences: UserDefaults = Preferences.shared) -> Installed? {
         let chosen = preferences.string(forKey: versionKey)
         if chosen == engineOwn { return nil }
@@ -296,16 +343,18 @@ nonisolated enum D3DMetalInstaller {
 
     // MARK: - Installing
 
-    /// Copies D3DMetal out of `source` — a Game Porting Toolkit disk image, a
-    /// mounted volume, or an unpacked copy of either — into `engine`.
-    /// Answers the version it installed.
-    ///
-    /// Installing chooses nothing: with no choice recorded the newest version
-    /// is the active one, whichever of two parallel downloads lands last. A
-    /// caller installing one file the user picked records it with
+    /// Copies D3DMetal out of `source` (a toolkit disk image, a mounted
+    /// volume, or an unpacked copy) into `engine` and answers the version.
+    /// Installing chooses nothing; a caller records a pick with
     /// ``choose(version:)``.
+    ///
+    /// Nothing is copied before `vet` passes the image's `redist/lib`: these
+    /// files become code the engine loads.
     @concurrent
-    static func install(from source: URL, intoEngine engine: URL) async throws -> Installed {
+    static func install(
+        from source: URL, intoEngine engine: URL, origin: Origin = .chosen,
+        vet: @Sendable (URL, String, Origin) throws -> Void = { try D3DMetalInstaller.vet(lib: $0, version: $1, origin: $2) },
+    ) async throws -> Installed {
         var attached: [URL] = []
         defer { for volume in attached.reversed() {
             detach(volume)
@@ -317,8 +366,7 @@ nonisolated enum D3DMetalInstaller {
             attached.append(volume)
             searchRoot = volume
         }
-        // The download nests one image inside another: the toolkit carries
-        // "Evaluation environment for Windows games <version>.dmg".
+        // The toolkit nests "Evaluation environment for Windows games <version>.dmg".
         if redistLib(under: searchRoot) == nil,
            let inner = innerImage(under: searchRoot) {
             let volume = try await attach(inner)
@@ -329,7 +377,10 @@ nonisolated enum D3DMetalInstaller {
             throw InstallError.notAToolkit(source.path)
         }
 
-        let version = version(ofVolume: searchRoot)
+        guard let version = version(ofVolume: searchRoot) else {
+            throw InstallError.notAToolkit(source.path)
+        }
+        try vet(lib, version, origin)
         let destination = engine
             .appendingPathComponent("d3dmetal")
             .appendingPathComponent(version)
@@ -339,23 +390,21 @@ nonisolated enum D3DMetalInstaller {
                 try manager.removeItem(at: destination)
             }
             try manager.createDirectory(at: destination, withIntermediateDirectories: true)
-            // Apple's own instruction is `ditto redist/lib/ .`, so the tree is
-            // kept whole rather than sorted into pieces.
+            // Kept whole, per Apple's `ditto redist/lib/ .`.
             try manager.copyItem(at: lib, to: destination.appendingPathComponent("lib"))
         } catch {
             try? manager.removeItem(at: destination)
             throw InstallError.copyFailed(error.localizedDescription)
         }
-        // Staging both halves is the next spawn's job (``EngineRenderers/stage``),
-        // so an install that lands mid-session cannot cross this version's
-        // dylib with the running tree's DLLs.
+        // Never stage here: the next spawn stages both halves
+        // (``EngineRenderers/stage``), so a mid-session install cannot cross
+        // this dylib with the running tree's DLLs.
         return Installed(version: version, root: destination)
     }
 
     // MARK: - Reading the image
 
-    /// `redist/lib` inside a mounted toolkit, identified by the framework
-    /// rather than by a path Apple could rename.
+    /// `redist/lib` inside a mounted toolkit, identified by the framework.
     private static func redistLib(under root: URL) -> URL? {
         let candidate = root.appendingPathComponent("redist/lib")
         let framework = candidate.appendingPathComponent("external/D3DMetal.framework")
@@ -373,13 +422,93 @@ nonisolated enum D3DMetalInstaller {
     }
 
     /// Apple writes the version into the volume name — "Evaluation
-    /// environment for Windows games 4.0 beta 2".
-    private static func version(ofVolume volume: URL) -> String {
+    /// environment for Windows games 4.0 beta 2". Nil for any other name: the
+    /// version becomes a folder name, and the volume's author chose it.
+    static func version(ofVolume volume: URL) -> String? {
         let name = volume.lastPathComponent
         guard let range = name.range(
             of: #"[0-9]+\.[0-9]+( beta [0-9]+)?"#, options: .regularExpression,
-        ) else { return name }
+        ) else { return nil }
         return String(name[range])
+    }
+
+    // MARK: - Vetting
+
+    /// Throws unless everything executable under a toolkit's `redist/lib` is
+    /// Apple's: native code carries Apple's own signature, every link stays
+    /// inside the folder, and the Windows DLLs are the version's on record.
+    /// A version with no record passes on its native half alone when the user
+    /// chose the file, and not at all when a folder watch found it.
+    static func vet(
+        lib: URL, version: String, origin: Origin, records: [String: [String: String]] = knownWindowsHalves,
+    ) throws {
+        let root = lib.resolvingSymlinksInPath().path
+        // Keyed by path: a second file of the same name in another folder is
+        // another file, and the one that is staged is the one that is judged.
+        var windows: [String: String] = [:]
+        let keys: [URLResourceKey] = [.isSymbolicLinkKey, .isRegularFileKey]
+        guard let walk = FileManager.default.enumerator(at: lib, includingPropertiesForKeys: keys) else {
+            throw InstallError.notAToolkit(lib.path)
+        }
+        for case let item as URL in walk {
+            let values = try? item.resourceValues(forKeys: Set(keys))
+            if values?.isSymbolicLink == true {
+                guard item.resolvingSymlinksInPath().path.hasPrefix(root + "/") else {
+                    throw InstallError.notApples(item.lastPathComponent)
+                }
+                continue
+            }
+            if item.pathExtension == "framework" {
+                try requireAppleSignature(item)
+                walk.skipDescendants()
+            } else if values?.isRegularFile == true {
+                switch executableKind(of: item) {
+                case .machO: try requireAppleSignature(item)
+                case .windows:
+                    let path = item.resolvingSymlinksInPath().path
+                    guard path.hasPrefix(root + "/") else { throw InstallError.notApples(item.lastPathComponent) }
+                    windows[String(path.dropFirst(root.count + 1))] = try FileDigest.sha256(of: item)
+                case nil: break
+                }
+            }
+        }
+        if let known = records[version] {
+            guard windows == known else {
+                let odd = Set(windows.keys).symmetricDifference(known.keys).sorted().first
+                    ?? windows.first { known[$0.key] != $0.value }?.key ?? "a Windows DLL"
+                throw InstallError.notApples(odd)
+            }
+        } else if origin == .foundInFolder {
+            throw InstallError.unknownVersionFound(version)
+        }
+    }
+
+    private enum ExecutableKind { case machO, windows }
+
+    /// Judged by the file's first bytes, never its name.
+    private static func executableKind(of file: URL) -> ExecutableKind? {
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
+        defer { try? handle.close() }
+        let head = [UInt8]((try? handle.read(upToCount: 4)) ?? Data())
+        guard head.count == 4 else { return nil }
+        if head[0] == 0x4D, head[1] == 0x5A { return .windows }
+        let magic = UInt32(head[0]) << 24 | UInt32(head[1]) << 16 | UInt32(head[2]) << 8 | UInt32(head[3])
+        // Thin, fat and their byte-swapped forms.
+        return [0xFEED_FACE, 0xFEED_FACF, 0xCEFA_EDFE, 0xCFFA_EDFE, 0xCAFE_BABE, 0xBEBA_FECA].contains(magic)
+            ? .machO : nil
+    }
+
+    /// `anchor apple`: signed by Apple as its own software, which a Developer
+    /// ID or an ad hoc signature never satisfies.
+    private static func requireAppleSignature(_ subject: URL) throws {
+        var requirement: SecRequirement?
+        var code: SecStaticCode?
+        let flags = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSStrictValidate | kSecCSCheckNestedCode)
+        guard SecRequirementCreateWithString("anchor apple" as CFString, [], &requirement) == errSecSuccess,
+              SecStaticCodeCreateWithPath(subject as CFURL, [], &code) == errSecSuccess,
+              let requirement, let code,
+              SecStaticCodeCheckValidity(code, flags, requirement) == errSecSuccess
+        else { throw InstallError.notApples(subject.lastPathComponent) }
     }
 
     private static func attach(_ image: URL) async throws -> URL {
@@ -399,9 +528,7 @@ nonisolated enum D3DMetalInstaller {
         return URL(fileURLWithPath: mount)
     }
 
-    /// Waits: the images are nested, so the outer one cannot come down until
-    /// the inner one has, and an unmounted image left behind is a volume in
-    /// the user's Finder that this app put there.
+    /// Waits, because the outer image cannot detach until the inner one has.
     private static func detach(_ volume: URL) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
@@ -418,8 +545,8 @@ nonisolated enum D3DMetalInstaller {
         try manager.createDirectory(at: destination, withIntermediateDirectories: true)
         for item in items {
             let target = destination.appendingPathComponent(item.lastPathComponent)
-            // Unconditional: what is already there can be a symlink whose
-            // target does not exist yet, and `fileExists` follows symlinks.
+            // Unconditional: `fileExists` follows symlinks, and the target can
+            // be a dangling one.
             try? manager.removeItem(at: target)
             try manager.copyItem(at: item, to: target)
         }

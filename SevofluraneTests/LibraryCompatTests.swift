@@ -23,6 +23,17 @@ struct LibraryCompatTests {
     // MARK: - Summaries
 
     @Test
+    func `a companion app plays on this Mac and the answer names its partner`() throws {
+        let summary = GameCompatVerdict.summary(companion: .wallpaperEngine, appID: 431_960)
+        #expect(summary.playsOnMac)
+        let answer = try JSONSerialization.jsonObject(with: GameCompatBatch.answer([summary], pending: 0)) as? [String: Any]
+        let entry = (answer?["apps"] as? [String: Any])?["431960"] as? [String: Any]
+        #expect(entry?["c"] as? String == "Phosphene")
+        #expect(entry?["p"] as? Bool == true)
+        #expect(entry?["t"] == nil)
+    }
+
+    @Test
     func `a summary carries the strip's state and whether the macOS build plays`() throws {
         let sims = GameCompatVerdict.summary(
             appID: 1222670, antiCheat: nil, wiki: wiki(native: "perfect", crossover: "unplayable", wine: "perfect"),
@@ -287,7 +298,8 @@ struct LibraryCompatLookupTests {
 
         let first = await service.summaries(for: [game])
         // Rated perfect on the wiki and nothing on disk yet: native until the
-        // page says otherwise, with that page waiting in the queue.
+        // page says otherwise, with that page waiting in the queue. The tier
+        // is the Windows version's, which the wiki rates unplayable.
         #expect(first.summaries == [GameCompatSummary(
             appID: CompatStub.appID, state: .unsupported, native: true, macRunnable: true, macEvidence: true, tier: .borked,
         )])
@@ -306,6 +318,49 @@ struct LibraryCompatLookupTests {
         )])
         #expect(latest.summaries.first?.playsOnMac == false)
     }
+}
+
+/// A refresh asked for while every source is unreachable.
+struct CompatRefreshTests {
+    @Test
+    func `a refresh with every source unreachable keeps the answers it had`() async throws {
+        let cache = FileManager.default.temporaryDirectory.appending(path: "compat-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: cache) }
+        let wiki = #"[{"Page":"Old Mac Game","native":"perfect","rosetta 2":"na","crossover":"unplayable","wine":"unplayable","parallels":"na"}]"#
+        try Data(wiki.utf8).write(to: cache.appending(path: "applegamingwiki.json"))
+        let service = GameCompatService(
+            session: OfflineStub.session(), cache: cache, appInfo: cache.appending(path: "appinfo.vdf"),
+        )
+
+        let record = await service.record(appID: 9_000_002, name: "Old Mac Game", deckCategory: nil, ignoringCache: true)
+
+        #expect(record.wiki != nil)
+        #expect(FileManager.default.fileExists(atPath: cache.appending(path: "applegamingwiki.json").path))
+    }
+}
+
+/// Every request fails as an offline Mac's would.
+private final class OfflineStub: URLProtocol {
+    static func session() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [OfflineStub.self]
+        return URLSession(configuration: configuration)
+    }
+
+    override static func canInit(with _: URLRequest) -> Bool {
+        true
+    }
+
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest {
+        request
+    }
+
+    override func startLoading() {
+        client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+    }
+
+    override func stopLoading() {}
 }
 
 /// The community sources as one game's answers: the wiki rates its macOS

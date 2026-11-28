@@ -2,36 +2,29 @@ import Foundation
 
 /// Who may talk to one of the app's loopback ports.
 ///
-/// Binding to 127.0.0.1 keeps other machines out, and every web page the
-/// user opens is still a local client. A page can post a CORS-simple request
-/// to any port without a preflight and open a WebSocket to any port with no
-/// CORS at all; after a DNS rebind it can also read the replies. The gate
-/// answers both from the request's own headers:
+/// Every web page is a local client: it can post CORS-simple requests and open
+/// WebSockets to any port, and read replies after a DNS rebind. So `Host` must
+/// name this port on `127.0.0.1` or `localhost` (a rebind arrives under the
+/// attacker's name), and an `Origin` must be one of the port's own callers;
+/// the CLI, the daemon, `URLSession` and `curl` send none.
 ///
-/// - `Host` names this port on `127.0.0.1` or `localhost`. A rebound name
-///   arrives under the attacker's host name, so the rebind is refused here.
-/// - `Origin`, which every browser sends on cross-origin requests and on
-///   every WebSocket handshake, is one of the port's own callers. The CLI, the
-///   daemon, `URLSession` and `curl` send none, and are admitted.
-///
-/// Headers are the sender's to choose, so they hold back a browser and
-/// nothing else: any process of any account on this Mac can write the request
-/// the CLI writes. The ports that act for the user — the daemon's control
-/// endpoint, the app's link port and the page's `/__eval` — also require
-/// ``ControlToken``, which only this account can read. A web page cannot send
-/// it either: it is a custom header, and a cross-origin page can set one only
-/// after a CORS preflight, which these servers never answer.
-///
-/// The page's and the client's sockets, the page's bundle and the art stay
-/// behind `Host` and `Origin` alone. Their callers are WebKit and CEF, which
-/// send no header of ours, and a secret handed to a page these ports serve
-/// would be served to any local reader of the same ports.
+/// Headers stop only browsers, and a page that gets a document served from
+/// the UI port has its origin. So each port also asks for a secret:
+/// - the ports that act for the user (control, app link, `/__eval`) take a
+///   ``ControlToken`` signature, which only this account can make;
+/// - the bundle, the page socket and the art take ``LoopbackSession``'s
+///   cookie, which only this app's own web views and `URLSession` hold;
+/// - the relay socket takes ``LoopbackSession/relayKey`` in its hello, since
+///   CEF sends no cookie of ours.
 nonisolated struct LoopbackGate: Sendable {
     let port: UInt16
     /// The origins this port's legitimate browser callers send.
     let origins: Set<String>
     /// Which of the port's requests must carry ``ControlToken``.
     let tokenScope: TokenScope
+    /// Whether every request outside ``tokenScope`` must carry
+    /// ``LoopbackSession``'s cookie.
+    let needsSession: Bool
 
     enum TokenScope: Equatable {
         case none
@@ -44,15 +37,16 @@ nonisolated struct LoopbackGate: Sendable {
         case admitted
         /// Refused for its `Host` or `Origin`, with the reason for the log.
         case refused(String)
-        /// Refused for a missing or wrong ``ControlToken``, with the reason
-        /// for the log.
+        /// Refused for a missing or wrong ``ControlToken`` or session
+        /// cookie, with the reason for the log.
         case unauthorized(String)
     }
 
-    init(port: UInt16, origins: Set<String>, tokenScope: TokenScope = .none) {
+    init(port: UInt16, origins: Set<String>, tokenScope: TokenScope = .none, needsSession: Bool = false) {
         self.port = port
         self.origins = origins
         self.tokenScope = tokenScope
+        self.needsSession = needsSession
     }
 
     /// The Steam UI page, as WebKit names its origin. Adopted `about:blank`
@@ -62,37 +56,47 @@ nonisolated struct LoopbackGate: Sendable {
     /// Steam's UI bundle, the page's own requests and nothing else, and
     /// `/__eval` for a native caller holding the token.
     static let steamUI = LoopbackGate(
-        port: BridgePorts.steamUI, origins: [pageOrigin], tokenScope: .path("/__eval"),
+        port: BridgePorts.steamUI, origins: [pageOrigin], tokenScope: .path("/__eval"), needsSession: true,
     )
     /// The page's command socket, dialed by the shim inside the page.
-    static let pageWS = LoopbackGate(port: BridgePorts.pageWS, origins: [pageOrigin])
+    static let pageWS = LoopbackGate(port: BridgePorts.pageWS, origins: [pageOrigin], needsSession: true)
     /// The transport relay, dialed by the client's `SharedJSContext`, which
     /// CEF serves from the client's own origin.
     /// `LoopbackAssets.clientOrigin`, spelled out: the daemon compiles this
     /// file without the bridge.
-    static let relayWS = LoopbackGate(port: BridgePorts.relayWS, origins: ["https://steamloopback.host"])
+    static let relayWS = LoopbackGate(port: BridgePorts.relayWS, origins: ["https://" + SteamSurface.loopbackHost])
     /// Capsule art, read by the menu bar through `URLSession`.
-    static let art = LoopbackGate(port: BridgePorts.art, origins: [])
+    static let art = LoopbackGate(port: BridgePorts.art, origins: [], needsSession: true)
     /// The daemon's control endpoint: `sevo`, the app, and the Tools scripts.
     static let control = LoopbackGate(port: BridgePorts.control, origins: [], tokenScope: .everyRequest)
     /// The app's half of the daemon link: the daemon and `sevo`.
     static let appLink = LoopbackGate(port: BridgePorts.appLink, origins: [], tokenScope: .everyRequest)
 
     /// Judges one request before any handler sees it. `headers` are keyed by
-    /// lowercased name. `expectedToken` is read only for a request the port's
+    /// lowercased name; `target` and `body` are what a ``ControlToken``
+    /// signature covers. The token is read only for a request the port's
     /// ``tokenScope`` covers, and a token that cannot be read admits nobody.
     func verdict(
-        method _: String,
-        path: String,
+        method: String,
+        target: String,
         headers: [String: String],
+        body: Data = Data(),
         expectedToken: () throws -> String = ControlToken.current,
+        session: String = LoopbackSession.key,
     ) -> Verdict {
         guard let host = headers["host"] else { return .refused("no Host") }
         guard admitsHost(host) else { return .refused("Host \(host)") }
         if let origin = headers["origin"], !origins.contains(origin) {
             return .refused("Origin \(origin)")
         }
-        guard requiresToken(path) else { return .admitted }
+        let path = String(target.prefix(while: { $0 != "?" }))
+        guard requiresToken(path) else {
+            guard needsSession else { return .admitted }
+            let presented = LoopbackSession.cookie(in: headers["cookie"])
+            return ControlToken.matches(presented, expected: session)
+                ? .admitted
+                : .unauthorized(presented == nil ? "no session cookie" : "wrong session cookie")
+        }
         let expected: String
         do {
             expected = try expectedToken()
@@ -102,19 +106,24 @@ nonisolated struct LoopbackGate: Sendable {
         guard let presented = headers[ControlToken.header.lowercased()] else {
             return .unauthorized("no \(ControlToken.header)")
         }
-        guard ControlToken.matches(presented, expected: expected) else {
-            return .unauthorized("wrong \(ControlToken.header)")
+        guard ControlToken.verifies(presented, token: expected, method: method, target: target, body: body) else {
+            return .unauthorized("wrong or stale \(ControlToken.header)")
         }
         return .admitted
     }
 
     func admits(
         method: String,
-        path: String,
+        target: String,
         headers: [String: String],
+        body: Data = Data(),
         expectedToken: () throws -> String = ControlToken.current,
+        session: String = LoopbackSession.key,
     ) -> Bool {
-        verdict(method: method, path: path, headers: headers, expectedToken: expectedToken) == .admitted
+        verdict(
+            method: method, target: target, headers: headers, body: body,
+            expectedToken: expectedToken, session: session,
+        ) == .admitted
     }
 
     private func requiresToken(_ path: String) -> Bool {
@@ -152,5 +161,35 @@ nonisolated struct LoopbackGate: Sendable {
             guard seen.count < cap else { return false }
             return seen.insert(key).inserted
         }
+    }
+}
+
+/// The secrets one launch of the app shares with its own pages, kept in
+/// memory only.
+///
+/// The UI port's origin is not a credential: any document served from it has
+/// that origin. The cookie is one: the app writes it into its own web views'
+/// store and `URLSession`'s, `HttpOnly` and `SameSite=Strict`, so a browser,
+/// another account, and a page that navigates one of the app's web views
+/// here from another site all arrive without it.
+nonisolated enum LoopbackSession {
+    static let cookieName = "sevo_session"
+
+    /// The cookie's value.
+    static let key = ControlToken.generate()
+
+    /// What the relay script says in its hello. CEF sends no cookie of ours,
+    /// so the script carries this from the DevTools injection that starts it.
+    static let relayKey = ControlToken.generate()
+
+    /// The session cookie's value in a `Cookie` header.
+    static func cookie(in header: String?) -> String? {
+        guard let header else { return nil }
+        for pair in header.split(separator: ";") {
+            let trimmed = pair.drop(while: { $0 == " " })
+            guard trimmed.hasPrefix(cookieName + "=") else { continue }
+            return String(trimmed.dropFirst(cookieName.count + 1))
+        }
+        return nil
     }
 }

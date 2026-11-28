@@ -1,60 +1,40 @@
 import Foundation
 
 /// The Mac verdict across the whole library: a badge on every game's row in
-/// the left list and on its tile in the grids, each with a tooltip naming
-/// what it means, and an Apple chip in the filter bar that keeps only the
-/// games that play on a Mac.
+/// the left list and on its tile in the grids, each with a tooltip, and an
+/// Apple chip in the filter bar that keeps only the games that play on a Mac.
 ///
-/// Two scripts, one per realm. Steam's UI runs in the shared context page and
-/// renders into the desktop window, so the state lives in the context page
-/// (``contextScript``), which outlives the window: the library's verdicts,
+/// Two scripts, one per realm. The state lives in the context page
+/// (``contextScript``), which outlives the desktop window: the verdicts,
 /// fetched in one `POST /__compat/batch`, and the filter. The desktop
-/// window's script (``script``) draws the badges and the chip from that
-/// state.
+/// window's script (``script``) draws the badges and the chip from it.
 ///
-/// The filter is Steam's own. The library matches every app against one
-/// MobX filter class (`MatchesImpl`, `MatchesScoredImpl`), found through
-/// webpack by a string its module logs, and the script wraps both methods
-/// on the prototype: while the chip is on, an app that does not play on a
-/// Mac fails to match. Only the library's two filters are affected (the
-/// left list's and the grids'); dynamic collections build their membership
-/// with the same class and are left alone, since they update it in place.
-/// The wrappers read a MobX box, so every list that matched through them
-/// recomputes when the chip or the verdicts change. A self-test runs the
-/// wrapper once against Steam's live filter; when any piece is missing the
-/// chip stays hidden and the badges still draw.
+/// The filter is Steam's own MobX filter class (`MatchesImpl`,
+/// `MatchesScoredImpl`), found by ``SteamPageResolver``;
+/// both methods are wrapped on the prototype so that, with the chip on, an
+/// app that does not play on a Mac fails to match. Only the library's two
+/// filters (the left list's and the grids') are affected; dynamic
+/// collections use the same class and are left alone. The wrappers read a
+/// MobX box, so every list matched through them recomputes when the chip or
+/// the verdicts change. A self-test runs the wrapper once against Steam's
+/// live filter; when any piece is missing the chip stays hidden and the
+/// badges still draw.
 enum SteamLibraryCompat {
-    /// Where the chip's state is kept in the page's local storage, so the
-    /// filter is as the user left it across launches.
+    /// The page's local-storage key for the chip, so the filter survives
+    /// relaunches.
     static let storageKey = "sevoMacFilter"
 
-    /// What the context script answers once it has run, the outcomes an
-    /// installer stops retrying on.
+    /// The context script's answers that stop an installer retrying.
     static let settled: Set<String> = ["installed", "installed without the filter", "reapplied", "removed", "not installed"]
 
     /// The context page's half: verdicts, the filter patch, and the switch.
-    static let contextScript = """
-    (function () {
+    static let contextScript = "(function () {\n" + SteamPageResolver.source + context + "\n})()"
+
+    private static let context = """
       var lib = window.__sevoLibraryCompat;
       if (lib) { lib.enable(); return "reapplied"; }
-      if (!window.webpackChunksteamui || !window.collectionStore || !window.uiStore) return "waiting";
-      var req = null;
-      try { webpackChunksteamui.push([["sevo-library-" + Date.now()], {}, function (r) { req = r; }]); } catch (e) {}
-      if (!req || !req.m) return "waiting";
-    
-      /* The first module whose source carries the marker and whose exports
-         `pick` accepts. Only modules the library has already loaded carry
-         either marker, so requiring them runs nothing. */
-      function find(marker, pick) {
-        for (var id in req.m) {
-          if (String(req.m[id]).indexOf(marker) === -1) continue;
-          try {
-            var found = pick(req(id));
-            if (found) return found;
-          } catch (e) {}
-        }
-        return null;
-      }
+      var steam = steamSurface(window);
+      if (!window.collectionStore || !window.uiStore || !steam.ready()) return "waiting";
     
       var KEY = \(JSLiteral.string(storageKey));
       var stored = false;
@@ -118,20 +98,8 @@ enum SteamLibraryCompat {
       function patch() {
         if (lib.available || Date.now() - lastPatch < 5000) return;
         lastPatch = Date.now();
-        var Filter = find("Found SteamDeckUnsupported set in AppFilter", function (exports) {
-          for (var key in exports) {
-            var proto = exports[key] && exports[key].prototype;
-            if (proto && typeof proto.MatchesImpl === "function" && typeof proto.MatchesScoredImpl === "function"
-                && Object.getOwnPropertyDescriptor(proto, "bIsEmpty")) return exports[key];
-          }
-          return null;
-        });
-        var observable = find("[MobX]", function (exports) {
-          for (var key in exports) {
-            if (typeof exports[key] === "function" && typeof exports[key].box === "function") return exports[key];
-          }
-          return null;
-        });
+        var Filter = steam.libraryFilter();
+        var observable = steam.observable();
     
         if (!box && observable) box = observable.box(plain, { deep: false });
         if (Filter && box) {
@@ -167,12 +135,14 @@ enum SteamLibraryCompat {
         if (lib.available) publish(current().on);
       }
     
-      /* The library's games, as the bridge's batch endpoint takes them. */
+      /* The library's games, as the bridge's batch endpoint takes them, and the
+         companion apps Steam files under Software. */
+      var COMPANIONS = \(GameCompanion.appIDsLiteral);
       function games() {
         var apps = [];
         try {
           collectionStore.allAppsCollection.allApps.forEach(function (o) {
-            if (o.app_type === 1 && !(o.BIsModOrShortcut && o.BIsModOrShortcut())) apps.push([o.appid, o.display_name || ""]);
+            if ((o.app_type === 1 || COMPANIONS[o.appid]) && !(o.BIsModOrShortcut && o.BIsModOrShortcut())) apps.push([o.appid, o.display_name || ""]);
           });
         } catch (e) {}
         return apps;
@@ -229,7 +199,6 @@ enum SteamLibraryCompat {
       patch();
       refresh();
       return lib.available ? "installed" : "installed without the filter";
-    })()
     """
 
     /// Stands the context page's half down: the filter matches as Steam's
@@ -242,18 +211,17 @@ enum SteamLibraryCompat {
     })()
     """
 
-    /// The desktop window's half: badges on rows and tiles, the chip beside
-    /// the search, and the tooltip that names what each means. The rows and
-    /// tiles carry no app id in the DOM; React's fiber on each holds the
-    /// props it was drawn from, the app id among them. Idempotent and
+    /// The desktop window's half: badges on rows and tiles, the chip, and
+    /// the tooltip. Rows and tiles carry no app id in the DOM, so it is read
+    /// from the props on each element's React fiber. Idempotent and
     /// self-reapplying, like ``SteamCompatBadge``.
     static var script: String {
-        "(function () {\n" + SteamCompatBadge.glyphs + SteamNativeBuilds.platformGlyphs + text + desktop + "\n})()"
+        "(function () {\n" + SteamPageResolver.source + SteamCompatBadge.glyphs + SteamNativeBuilds.platformGlyphs
+            + text + desktop + "\n})()"
     }
 
-    /// What the tooltip says over each mark and over the filter, in the
-    /// app's language: a name and one line of what it means, then the line
-    /// naming where the verdict comes from.
+    /// The tooltip text for each mark and the filter, localized: a name and
+    /// one line of meaning, then where the verdict comes from.
     private static var text: String {
         let lines: [(String, String, String)] = [
             ("platinum", String(localized: "Platinum"), String(localized: "Runs perfectly.")),
@@ -265,6 +233,7 @@ enum SteamLibraryCompat {
             ("fromLinux", "", String(localized: "Rated on Linux by ProtonDB; untested on a Mac.")),
             ("macAvailable", String(localized: "macOS version available"), String(localized: "Steam has a macOS version of this game that runs on Apple silicon. The version menu beside Install chooses it.")),
             ("macSet", String(localized: "Set to its macOS version"), String(localized: "Steam installs and plays this game's own macOS version.")),
+            ("companion", String(localized: "Plays through Phosphene"), String(localized: "Phosphene finds the wallpapers Steam downloads and plays them as your Mac's wallpaper.")),
             ("filterOn", String(localized: "Showing games that play on this Mac"), String(localized: "Click to show every game.")),
             ("filterOff", String(localized: "Show games that play on this Mac"), String(localized: "Keeps the games Mac players rate Verified or Playable, and those with a macOS version that runs on Apple silicon.")),
         ]
@@ -323,35 +292,13 @@ enum SteamLibraryCompat {
         "#sevo-lib-tip b{display:block;color:#fff;font-weight:600}"
       ].join("\\n");
     
+      var steam = steamSurface(ctx);
       var names = null;
     
-      /* The class modules behind the library search, the left list's rows
-         and the grid's tiles, found by their semantic keys like the strip's. */
+      /* Steam's classes for the library search, the left list's rows, the
+         grid's tiles and the filter bar. */
       function resolve() {
-        if (names) return names;
-        var chunk = ctx.webpackChunksteamui;
-        if (!chunk || typeof chunk.push !== "function") return null;
-        var req = null;
-        try { chunk.push([["sevo-library-" + Date.now()], {}, function (r) { req = r; }]); } catch (e) { return null; }
-        if (!req || !req.m) return null;
-        var found = {};
-        var wanted = {
-          search: "AdvancedSearchContainer", row: "GameListEntryContainer", tile: "LibraryItemBox",
-          filters: "ViewFiltersBar"
-        };
-        for (var id in req.m) {
-          var source = String(req.m[id]);
-          if (source.length > 20000) continue;
-          for (var role in wanted) {
-            if (found[role] || source.indexOf(wanted[role] + ':"') === -1) continue;
-            try {
-              var exports = req(id);
-              if (exports && exports[wanted[role]]) found[role] = exports;
-            } catch (e) {}
-          }
-        }
-        if (!found.search || !found.row || !found.tile) return null;
-        names = found;
+        if (!names) names = steam.classes(["search", "row", "tile"], ["filters"]);
         return names;
       }
     
@@ -378,6 +325,10 @@ enum SteamLibraryCompat {
       function badge(verdict) {
         var html = "";
         var tips = [];
+        if (verdict.c) {
+          html += glyph("verified");
+          tips.push("companion");
+        }
         if (TEXT[verdict.t]) {
           html += medal(verdict.t);
           tips.push(verdict.t, verdict.l ? "fromLinux" : "fromMac");
@@ -402,7 +353,7 @@ enum SteamLibraryCompat {
             if (existing) existing.remove();
             continue;
           }
-          var key = appid + ":" + verdict.t + ":" + (verdict.l ? 1 : 0) + (verdict.n ? 1 : 0) + (verdict.m ? 1 : 0);
+          var key = appid + ":" + verdict.t + ":" + (verdict.l ? 1 : 0) + (verdict.n ? 1 : 0) + (verdict.m ? 1 : 0) + (verdict.c ? 1 : 0);
           if (existing && existing.dataset.key === key && existing === host.lastElementChild) continue;
           var element = existing || document.createElement("span");
           element.className = "sevo-lib-badge " + kind;
@@ -423,7 +374,7 @@ enum SteamLibraryCompat {
         if (!f || !f.ViewFiltersBar || !f.Filters || !f.CheckboxWithImage) return null;
         return document.querySelector("." + f.ViewFiltersBar + " ." + f.Filters);
       }
-
+    
       function placeChip(lib) {
         var bar = filtersBar();
         var anchor = bar ? null : document.querySelector("." + names.search.Container + " ." + names.search.AdvancedSearchContainer);
@@ -600,9 +551,9 @@ enum SteamLibraryCompat {
       return "installed";
     """
 
-    /// Takes the badges and chip off the window. The script stays installed
-    /// and reads the context half's switch, which ``contextRemovalScript``
-    /// turns off; this redraws the window at once.
+    /// Redraws the window at once from the context half's switch, which
+    /// ``contextRemovalScript`` turns off; with it off the badges and chip
+    /// come off. The script stays installed.
     static let removalScript = """
     (function () {
       if (!window.__sevoLibraryBadges) { return "not installed"; }

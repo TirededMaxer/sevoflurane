@@ -64,8 +64,7 @@ nonisolated struct HTTPResponse: Sendable {
 }
 
 /// A minimal loopback HTTP/1.1 server on Network.framework: keep-alive, one
-/// async handler, no TLS, no ranges — the surface Steam's UI bundle and the
-/// art cache actually exercise. Listens on 127.0.0.1 only.
+/// async handler, 127.0.0.1 only.
 final nonisolated class HTTPServer: Sendable {
     private let listener: NWListener
     private let handler: @Sendable (HTTPRequest) async -> HTTPResponse
@@ -75,20 +74,25 @@ final nonisolated class HTTPServer: Sendable {
     private let queue: DispatchQueue
 
     /// Why an exclusive listener did not come up.
-    enum StartFailure: Error, Equatable {
+    enum StartFailure: Error, Equatable, CustomStringConvertible {
         /// Another process holds the port.
         case portIsTaken(UInt16)
         case listenerFailed(String)
+
+        var description: String {
+            switch self {
+            case let .portIsTaken(port): "port \(port) is held by another process"
+            case let .listenerFailed(reason): "the listener failed: \(reason)"
+            }
+        }
     }
 
     private let port: UInt16
 
-    /// - Parameter exclusive: Whether the port is held alone, refusing a second
-    ///   listener. Reuse is the default because the bridge's asset and art
-    ///   servers are harmless twins. It is wrong for anything that owns state:
-    ///   two listeners on the control port means the kernel hands each request
-    ///   to whichever it likes, and "one supervisor owns the bottle" becomes a
-    ///   coin toss.
+    /// - Parameter exclusive: Whether the port is held alone. Required for
+    ///   anything that owns state (two listeners on the control port would
+    ///   split requests between two supervisors) and for any port a page is
+    ///   sent to: a shared bind succeeds beside another account's socket.
     init(
         port: UInt16,
         gate: LoopbackGate,
@@ -109,25 +113,130 @@ final nonisolated class HTTPServer: Sendable {
 
     func start() {
         let gated = Self.gated(handler, by: gate)
-        listener.newConnectionHandler = { [queue] connection in
+        let open = OpenConnections()
+        listener.newConnectionHandler = { [queue, port] connection in
+            switch open.admit(connection) {
+            case .refused:
+                open.note("refusing a connection: every one of \(Self.connectionLimit) is serving", port: port)
+                connection.cancel()
+                return
+            case let .evicting(silent):
+                open.note("at \(Self.connectionLimit) connections; closing the oldest that sent nothing", port: port)
+                silent.cancel()
+            case .admitted:
+                break
+            }
+            connection.stateUpdateHandler = { state in
+                switch state {
+                case .failed, .cancelled: open.leave(connection)
+                default: break
+                }
+            }
             connection.start(queue: queue)
-            Self.serve(connection, handler: gated, leftover: Data())
+            Self.serve(connection, open: open, handler: gated, leftover: Data())
         }
         listener.start(queue: queue)
     }
 
-    /// Starts and answers once the port is held — or throws, naming the port,
-    /// when something else already holds it. An exclusive listener's failure
-    /// arrives on the listener's state handler rather than out of `start()`,
-    /// so a caller that must not run half-alive has to wait for it. A
-    /// listener that is cancelled, or has not bound within ``bindBudget``,
-    /// fails the same way and is cancelled. A listener waiting on the
-    /// network is given the budget to recover.
+    /// How many connections one server holds open at once. Any local process
+    /// can connect before the gate sees a request, so each one is bounded.
+    static let connectionLimit = 64
+    /// How long a connection may take to deliver a whole request, counted
+    /// from when the server starts waiting for it; a handler's own time is
+    /// not counted.
+    static let requestDeadline: Duration = .seconds(30)
+
+    /// The open connections and which of them are waiting for a request. At
+    /// the limit a new connection takes the place of the one that has waited
+    /// longest, so connections that never send anything cannot lock out a
+    /// client whose request arrives in milliseconds.
+    private final class OpenConnections: @unchecked Sendable {
+        enum Admission {
+            case admitted
+            case evicting(NWConnection)
+            case refused
+        }
+
+        private struct Open {
+            let connection: NWConnection
+            /// When it began waiting for its next request; nil while one is served.
+            var waitingSince: ContinuousClock.Instant?
+        }
+
+        private let lock = NSLock()
+        private var open: [ObjectIdentifier: Open] = [:]
+        private var lastNote: ContinuousClock.Instant?
+
+        func admit(_ connection: NWConnection) -> Admission {
+            lock.withLock {
+                var admission = Admission.admitted
+                if open.count >= HTTPServer.connectionLimit {
+                    let oldest = open.compactMap { key, entry in
+                        entry.waitingSince.map { (key: key, connection: entry.connection, since: $0) }
+                    }.min { $0.since < $1.since }
+                    guard let oldest else { return .refused }
+                    open[oldest.key] = nil
+                    admission = .evicting(oldest.connection)
+                }
+                open[ObjectIdentifier(connection)] = Open(connection: connection, waitingSince: .now)
+                return admission
+            }
+        }
+
+        func waiting(_ connection: NWConnection) {
+            lock.withLock { open[ObjectIdentifier(connection)]?.waitingSince = .now }
+        }
+
+        func serving(_ connection: NWConnection) {
+            lock.withLock { open[ObjectIdentifier(connection)]?.waitingSince = nil }
+        }
+
+        /// Idempotent: an evicted connection is already gone when its cancel arrives.
+        func leave(_ connection: NWConnection) {
+            lock.withLock { open[ObjectIdentifier(connection)] = nil }
+        }
+
+        /// At most once a minute, so a flood does not fill the log.
+        func note(_ message: String, port: UInt16) {
+            let due = lock.withLock {
+                if let lastNote, ContinuousClock.now - lastNote < .seconds(60) { return false }
+                lastNote = .now
+                return true
+            }
+            if due { EventLog.enqueue(.bridge, ":\(port) \(message)") }
+        }
+    }
+
+    private final class Once: @unchecked Sendable {
+        private let lock = NSLock()
+        private var done = false
+
+        func first() -> Bool {
+            lock.withLock {
+                defer { done = true }
+                return !done
+            }
+        }
+    }
+
+    /// Starts and returns once the port is held, or throws when another
+    /// process holds it, the listener is cancelled, or it has not bound within
+    /// ``bindBudget``. An exclusive listener's failure arrives only on its
+    /// state handler.
     func startWaitingForThePort() async throws {
+        try await Self.waitUntilBound(listener, port: port, on: queue) { self.start() }
+    }
+
+    /// Runs `start` and returns once `listener` holds its port; otherwise
+    /// cancels it and throws. A page is sent only to ports this process
+    /// bound: whoever holds one receives what the page sends there.
+    static func waitUntilBound(
+        _ listener: NWListener, port: UInt16, on queue: DispatchQueue, start: @escaping @Sendable () -> Void,
+    ) async throws {
         let outcome = Outcome()
         do {
             try await withCheckedThrowingContinuation { (waiter: CheckedContinuation<Void, any Error>) in
-                listener.stateUpdateHandler = { [port] state in
+                listener.stateUpdateHandler = { state in
                     switch state {
                     case .ready:
                         outcome.finish(waiter, with: .success(()))
@@ -143,9 +252,9 @@ final nonisolated class HTTPServer: Sendable {
                         break
                     }
                 }
-                queue.asyncAfter(deadline: .now() + Self.bindBudget) {
+                queue.asyncAfter(deadline: .now() + bindBudget) {
                     outcome.finish(waiter, with: .failure(
-                        StartFailure.listenerFailed("not bound after \(Int(Self.bindBudget)) s"),
+                        StartFailure.listenerFailed("not bound after \(Int(bindBudget)) s"),
                     ))
                 }
                 start()
@@ -169,7 +278,9 @@ final nonisolated class HTTPServer: Sendable {
         by gate: LoopbackGate,
     ) -> @Sendable (HTTPRequest) async -> HTTPResponse {
         { request in
-            switch gate.verdict(method: request.method, path: request.path, headers: request.headers) {
+            switch gate.verdict(
+                method: request.method, target: request.target, headers: request.headers, body: request.body,
+            ) {
             case .admitted:
                 return await handler(request)
             case let .refused(reason):
@@ -205,28 +316,39 @@ final nonisolated class HTTPServer: Sendable {
     /// past the previous request's end.
     private static func serve(
         _ connection: NWConnection,
+        open: OpenConnections,
         handler: @escaping @Sendable (HTTPRequest) async -> HTTPResponse,
         leftover: Data,
     ) {
+        // The deadline and the request race for one claim: a request that
+        // arrives late finds its connection already cancelled, and one that
+        // arrives in time cancels the sleep.
+        open.waiting(connection)
+        let claim = Once()
+        let deadline = Task {
+            try? await Task.sleep(for: requestDeadline)
+            if !Task.isCancelled, claim.first() { connection.cancel() }
+        }
         readRequest(connection, buffer: leftover) { request, remainder in
+            guard claim.first() else { return }
+            deadline.cancel()
+            open.serving(connection)
             Task {
                 let response = await handler(request)
                 connection.send(content: wire(response, isHead: request.method == "HEAD"), completion: .contentProcessed { error in
                     if error != nil {
                         connection.cancel()
                     } else {
-                        serve(connection, handler: handler, leftover: remainder)
+                        serve(connection, open: open, handler: handler, leftover: remainder)
                     }
                 })
             }
         }
     }
 
-    /// Accumulates bytes until `buffer` holds one whole request, then hands
-    /// it over with the bytes read past its end. Every other outcome ends the
-    /// connection here: a peer that closes or errors is cancelled, and a
-    /// request the parser rejects is answered with its status and
-    /// `Connection: close` before the cancel.
+    /// Accumulates bytes until `buffer` holds a whole request. A closed or
+    /// errored peer is cancelled; a rejected request is answered with
+    /// `Connection: close` first.
     private static func readRequest(
         _ connection: NWConnection,
         buffer: Data,
@@ -274,15 +396,25 @@ final nonisolated class HTTPServer: Sendable {
     /// `Content-Length` and the body. The answer to `HEAD` declares the
     /// length and stops at the headers.
     static func wire(_ response: HTTPResponse, isHead: Bool = false) -> Data {
-        var head = "HTTP/1.1 \(response.status) \(response.reason)\r\n"
+        var head = "HTTP/1.1 \(response.status) \(oneLine(response.reason))\r\n"
         for (name, value) in response.headers {
-            head += "\(name): \(value)\r\n"
+            head += "\(oneLine(name)): \(oneLine(value))\r\n"
         }
         let length = isHead ? response.headLength ?? response.body.count : response.body.count
         head += "Content-Length: \(length)\r\n\r\n"
         var data = Data(head.utf8)
         if !isHead { data.append(response.body) }
         return data
+    }
+
+    /// `text` without control characters. A reason or header value can carry
+    /// request text, and a CR LF in it would end the line and let the caller
+    /// write the rest of the response: its own headers and body, served from
+    /// this origin.
+    static func oneLine(_ text: String) -> String {
+        var scalars = String.UnicodeScalarView()
+        scalars.append(contentsOf: text.unicodeScalars.filter { $0.value >= 0x20 && $0.value != 0x7F })
+        return String(scalars)
     }
 
     /// The parser's verdict on the front of a receive buffer.

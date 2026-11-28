@@ -2,11 +2,10 @@ import Foundation
 
 /// What a popup Steam opened is for.
 ///
-/// Steam names every popup it creates, and the name is the only thing that
-/// distinguishes the desktop window from a context menu before either has any
-/// content: both start as `about:blank` and are filled in by the opener. The
-/// names are stable across releases because the popup manager builds them from
-/// fixed bases (`SP Desktop`, `contextmenu_<n>`) plus a `_uid<pid>` suffix.
+/// The popup's name is the only thing that tells the desktop window from a
+/// context menu before either has content (both start as `about:blank`). The
+/// popup manager builds names from fixed bases (`SP Desktop`,
+/// `contextmenu_<n>`) plus a `_uid<pid>` suffix.
 nonisolated enum SteamWindowRole {
     /// The hidden page that hosts Steam's JavaScript and opens everything else.
     case context
@@ -37,11 +36,9 @@ nonisolated enum SteamWindowRole {
     /// Steam's off-screen game page. CEF and GameOverlayRenderer own its
     /// browser, input and lifetime; the desktop host creates no mirror window.
     case gameOverlay
-    /// Steam's generic modal dialog (`PopupWindow_…`): the "Shutting down
-    /// Steam" notice, and the confirmations it raises over its main window.
-    /// Centered on the desktop window and riding above it as its child, in a
-    /// panel that never activates the app — Steam places these against its
-    /// own screen model, which lands bottom-left here.
+    /// Steam's generic modal dialog (`PopupWindow_…`), such as "Shutting down
+    /// Steam": a non-activating panel centered on the desktop window as its
+    /// child.
     case dialog
     /// Anything else Steam pops out: game notes, broadcasts, the overlay.
     case auxiliary
@@ -60,6 +57,11 @@ nonisolated enum SteamWindowRole {
         /// (`contextmenu_10`, `notificationtoasts_1_desktop`).
         case prefix(String)
 
+        /// The match for one of Steam's popup names (``SteamSurface/Popup``).
+        static func named(_ popup: SteamSurface.Popup) -> NameMatch {
+            popup.isWholeName ? .exact(popup.rawValue) : .prefix(popup.rawValue)
+        }
+
         func matches(base: String) -> Bool {
             switch self {
             case let .exact(name): base == name
@@ -68,12 +70,9 @@ nonisolated enum SteamWindowRole {
         }
     }
 
-    /// Every name Steam gives a popup, and what that popup is for.
-    ///
-    /// One table: ``init(popupName:)`` reads it, and so does the sweep that
-    /// has to tell the client's twins of this app's own windows from the
-    /// windows only the client has. The fixed bases come first, so a family's
-    /// prefix cannot take a name a fixed base already claims.
+    /// Every name Steam gives a popup and its role, read by
+    /// ``init(popupName:)`` and by the twin sweep. Fixed bases come first, so
+    /// a prefix cannot take a name a fixed base claims.
     static let names: [(match: NameMatch, role: SteamWindowRole)] = [
         (.exact("SP Desktop"), .desktop),
         (.exact("SP BPM"), .bigPicture),
@@ -90,10 +89,9 @@ nonisolated enum SteamWindowRole {
         (.prefix("PopupWindow_"), .dialog),
     ]
 
-    /// The part of a popup's name that names its kind — everything before the
-    /// `_uid<pid>` suffix Steam stamps on every one.
+    /// A popup's name before its `_uid<pid>` suffix.
     static func base(ofPopupNamed popupName: String) -> String {
-        guard let range = popupName.range(of: "_uid") else { return popupName }
+        guard let range = popupName.range(of: SteamSurface.popupInstanceMarker) else { return popupName }
         return String(popupName[..<range.lowerBound])
     }
 
@@ -106,16 +104,14 @@ nonisolated enum SteamWindowRole {
     /// one takes away a window the user was given for a reason.
     static let twinRoles: Set<SteamWindowRole> = [.toast, .desktop, .friends, .chat]
 
-    /// The names those windows carry, for a sweep that may hide only them.
+    /// The names of ``twinRoles``.
     static var twinNames: [NameMatch] {
         names.filter { twinRoles.contains($0.role) }.map(\.match)
     }
 
-    /// Which UI instance opened a popup, from the `_uid<n>` suffix Steam
-    /// gives every name: 0 is the desktop UI; a game's overlay UI stamps its
-    /// popups with the game's pid (`friendslist_uid2220`), so a friends list
-    /// or a game overview with a non-zero uid belongs to that overlay, not to
-    /// the desktop, however ordinary its name looks.
+    /// Which UI instance opened a popup, from its `_uid<n>` suffix: 0 is the
+    /// desktop UI, and a game's overlay stamps the game's pid
+    /// (`friendslist_uid2220`).
     static func instanceUID(ofPopupNamed popupName: String) -> Int {
         guard let range = popupName.range(of: "_uid", options: .backwards) else { return 0 }
         // Steam toasts append the notification id after the game id:
@@ -141,10 +137,8 @@ nonisolated enum SteamWindowRole {
         }
     }
 
-    /// Panels never activate the app or take key focus from other apps. The
-    /// game overlay is one: it takes key focus itself while active (for its
-    /// own input) but must never promote the app to a regular one or steal
-    /// focus on Steam's behalf.
+    /// Panels never activate the app. The game overlay takes key while
+    /// active but must never promote the app to a regular one.
     var isPanel: Bool {
         self == .menu || self == .hover || self == .keyboard || self == .gameOverlay || self == .dialog || self == .toast
     }

@@ -5,15 +5,13 @@ import WebKit
 
 /// Owns the web side of the app.
 ///
-/// Steam's UI is one JavaScript context that renders its visible windows into
-/// popups it opens itself. Reproducing that shape is what lets the app ship no
-/// UI of its own: a hidden web view runs the context, and every popup it opens
-/// is adopted into a real `NSWindow`.
+/// Steam's UI is one JavaScript context that renders its windows into popups
+/// it opens itself: a hidden web view runs the context, and every popup it
+/// opens is adopted into a real `NSWindow`.
 ///
-/// The popups must be built from the *same* `WKWebViewConfiguration` as the
-/// context. That keeps them in one web content process, which is what lets the
-/// opener script them across documents — the thing CEF gives Steam for free and
-/// the whole architecture depends on.
+/// Popups must be built from the context's own `WKWebViewConfiguration`,
+/// which keeps them in one web content process so the opener can script them
+/// across documents, as CEF lets it.
 @MainActor
 @Observable
 final class SteamWebHost {
@@ -25,31 +23,24 @@ final class SteamWebHost {
     /// The desktop window, once Steam has opened it.
     private(set) var desktop: SteamWindow?
 
-    /// Whether the page holds Steam's login window — the signed-out state in
-    /// which Steam's services legitimately never initialize until the user
-    /// acts. The supervisor holds its recovery ladder on this, and every
-    /// reload path refuses while it is true: a reload detaches the popup, and
-    /// Steam reads its document unloading as the user closing the sign-in
-    /// window, which quits.
-    ///
-    /// The popup existing is the whole test. Whether it is on screen is a
-    /// question about window ordering, and a window this app is deliberately
-    /// holding back is still a session waiting on a human.
+    /// Whether the page holds Steam's login window: the signed-out state, in
+    /// which Steam's services never initialize until the user acts. The
+    /// supervisor holds its recovery ladder on this. A reload detaches the
+    /// popup, and Steam reads its document unloading as the user closing the
+    /// sign-in window, which quits.
     var isAwaitingSignIn: Bool {
         Self.isAwaitingSignIn(popupRoles: popups.values.map(\.role))
     }
 
-    /// Whether a page holding these popups is waiting on a sign-in. Visibility
-    /// is not a parameter: a login window this app is deliberately keeping off
-    /// screen is still a session waiting on a human, and keying on visibility
-    /// is what let a stuck stop flag switch the whole guard off.
+    /// Whether a page holding these popups is waiting on a sign-in. Never key
+    /// this on visibility: a login window held off screen is still waiting on
+    /// a human, and a stuck stop flag would switch the guard off.
     static func isAwaitingSignIn(popupRoles: some Sequence<SteamWindowRole>) -> Bool {
         popupRoles.contains(.login)
     }
 
-    /// ``isAwaitingSignIn``, observable: the popup table is not, and the setup
-    /// assistant's finish button waits on this to name the window it opens.
-    /// Refreshed wherever a popup is adopted or closes.
+    /// ``isAwaitingSignIn``, observable, for the setup assistant's finish
+    /// button. Refreshed wherever a popup is adopted or closes.
     private(set) var hasLoginWindow = false
 
     func refreshLoginWindowState() {
@@ -57,22 +48,19 @@ final class SteamWebHost {
         if hasLoginWindow != awaiting { hasLoginWindow = awaiting }
     }
 
-    /// The login window itself, for the paths that must put it in front of
-    /// the user rather than rebuild the page under it.
+    /// The login window, for paths that must bring it forward rather than
+    /// rebuild the page under it.
     var loginWindow: SteamWindow? {
         popups.values.first { $0.role == .login }
     }
 
-    /// While true, a login window Steam asks to show stays built but off
-    /// screen — the onboarding wizard is still up, and the wizard's finish
-    /// button is the moment the user asked for a window.
+    /// While true (the onboarding wizard is up), a login window Steam asks to
+    /// show stays built but off screen until the wizard's finish button.
     private(set) var isHoldingWindows = false
 
-    /// Whether the user chose to use the app without signing in to Steam: its
-    /// own Windows programs run from Quick Launch, and Steam stays signed out
-    /// in the background. The login window Steam asks to show stays built and
-    /// off screen, as under the setup hold, until the user asks for Steam —
-    /// which is choosing to sign in after all, and clears this.
+    /// Whether the user chose to use the app without signing in to Steam
+    /// (Quick Launch only). The login window stays built and off screen, as
+    /// under the setup hold, until the user asks for Steam, which clears this.
     var signInIsSkipped = Preferences.app.bool(forKey: SteamWebHost.signInSkippedKey) {
         didSet { Preferences.app.set(signInIsSkipped, forKey: Self.signInSkippedKey) }
     }
@@ -85,14 +73,13 @@ final class SteamWebHost {
     }
 
     /// Set while the supervisor brings the client down (a quit, a stop, a
-    /// restart). The client asks for its windows again on the way out, and
-    /// `SteamWindow.show` answers those requests with nothing.
+    /// restart); `SteamWindow.show` ignores the window requests the client
+    /// makes on its way out.
     private(set) var clientIsStopping = false
 
-    /// Marks the client as stopping, opened and closed by the daemon across the
-    /// link around each stop — the stop runs in the daemon's process. Every
-    /// signed-out boot is such a stop, and a mark left set refuses every login
-    /// window `show()` asks for.
+    /// Set and cleared by the daemon around each stop. A mark left set
+    /// refuses every login window `show()` asks for, and every signed-out
+    /// boot is such a stop.
     func beginClientStop() {
         clientIsStopping = true
     }
@@ -126,8 +113,7 @@ final class SteamWebHost {
     /// when it changes, and nothing here has to ask.
     private(set) var unreadChats = 0
 
-    /// The most recently played installed games, for the menu-bar extra —
-    /// the same list Steam's own tray menu leads with.
+    /// The most recently played installed games, for the menu-bar extra.
     private(set) var recentGames: [RecentGame] = []
 
     /// Every installed game, in the order ``LibraryIndex`` files them: the
@@ -141,9 +127,9 @@ final class SteamWebHost {
     /// When each game was first seen at Synchronizing.
     @ObservationIgnored private var cloudSyncSince: [Int: Date] = [:]
 
-    /// The games the client has held at Synchronizing for longer than a sync takes. A game
-    /// force-ended during its Steam Cloud sync stays there, and the client accepts and drops
-    /// every launch of it until it restarts.
+    /// The games held at Synchronizing longer than a sync takes. A game
+    /// force-ended during its Steam Cloud sync stays there, and the client
+    /// drops every launch of it until it restarts.
     private(set) var gamesHeldInCloudSync: Set<Int> = []
 
     /// How long a sync may run before its row says the client is holding the game.
@@ -157,17 +143,15 @@ final class SteamWebHost {
         if held != gamesHeldInCloudSync { gamesHeldInCloudSync = held }
     }
 
-    /// Asks the page for the installed games: the five most recently played,
-    /// and every one of them for the index. One evaluation answers both, so
-    /// the two lists never describe different moments of the library.
+    /// Asks the page for the five most recently played installed games and
+    /// for all of them, in one evaluation so both lists describe one moment.
     func refreshRecentGames() {
         Task(name: "Refresh recent games") { _ = await readInstalledGames() }
     }
 
-    /// ``refreshRecentGames()`` for the moment the desktop window arrives,
-    /// when Steam's app store is often still filling: it asks again every two
-    /// seconds for up to a minute until the library has games, so the Dock
-    /// menu has its recent games without the popover having been opened.
+    /// ``refreshRecentGames()`` for when the desktop window arrives and the
+    /// app store is often still filling: retries every two seconds for up to
+    /// a minute until the library has games.
     func refreshRecentGamesWhenLoaded() {
         Task(name: "Refresh recent games once the library loads") {
             for _ in 0 ..< 30 {
@@ -177,8 +161,8 @@ final class SteamWebHost {
         }
     }
 
-    /// Reads the installed games into ``recentGames`` and ``libraryGames``;
-    /// whether the library had any.
+    /// Reads ``recentGames`` and ``libraryGames``; answers whether the
+    /// library had any.
     private func readInstalledGames() async -> Bool {
         guard let raw = await evaluateInContext(Self.installedGamesScript),
               let data = raw.data(using: .utf8),
@@ -217,9 +201,7 @@ final class SteamWebHost {
     })()
     """
 
-    /// The same call by app id, for the daemon: it decides whether a launch
-    /// needs the client restarted first, and the launch itself comes back here
-    /// because it is a line of JavaScript in the page.
+    /// Runs a game by app id from the page, for the daemon.
     ///
     /// An explicit CLI option uses the existing shared script; ordinary
     /// launches keep Steam's own remembered choice and original dialog.
@@ -272,11 +254,9 @@ final class SteamWebHost {
     @ObservationIgnored private var launchClear: Task<Void, Never>?
 
     #if DEBUG
-        /// A host with a library and no client behind it, for the gallery.
-        /// Nothing here starts a page: the web views exist only after
-        /// ``bootstrap()``, which the gallery never calls.
-        /// `library` is every installed game; left out, it is the recent
-        /// ones, a library small enough that the popover shows no index.
+        /// A host with a library and no client behind it, for the gallery;
+        /// no page starts until ``bootstrap()``. `library` defaults to
+        /// `games`, small enough that the popover shows no index.
         static func preview(
             games: [RecentGame] = [], library: [RecentGame]? = nil, launching: GameLaunch? = nil,
             status: String = "Steam is ready", unreadChats: Int = 0,
@@ -291,18 +271,17 @@ final class SteamWebHost {
         }
     #endif
 
-    /// A launch has begun for this app id, on any path (library, popover,
-    /// `steam://run`, the CLI): the client's own game-action event, so it
-    /// fires even for a launch the bridge never saw.
+    /// A launch has begun for this app id, on any path, from the client's own
+    /// game-action event.
     var onGameLaunchStart: ((Int) -> Void)?
 
-    /// An app started or stopped running, told by the client itself
-    /// (`GameSessions.RegisterForAppLifetimeNotifications`). The stop edge is
-    /// what closes a run record.
+    /// An app started or stopped running
+    /// (`GameSessions.RegisterForAppLifetimeNotifications`); the stop edge
+    /// closes a run record.
     var onGameRunningChanged: ((_ appID: Int, _ running: Bool) -> Void)?
 
-    /// The client showed an error for a game action — it refused or abandoned
-    /// the launch rather than the game exiting on its own.
+    /// The client showed an error for a game action: it refused or abandoned
+    /// the launch.
     var onGameActionError: ((_ appID: Int, _ detail: String) -> Void)?
 
     /// The launch task the log last carried, as `appid:task`.
@@ -312,16 +291,21 @@ final class SteamWebHost {
     /// as non-Steam games (``SteamShortcuts/aliases(_:)``).
     @ObservationIgnored var shortcutPrograms: [Int: Int] = [:]
 
-    /// The expected refusals this page has already logged, so each is said
-    /// once per page load.
+    /// The expected refusals already logged for this page load.
     private var loggedRefusals: Set<String> = []
 
-    /// Logs what the page's error guard reported: an error as it arrived, a
-    /// refusal every session produces once and in plain words.
+    /// Logs what the page's error guard reported: an error as it arrived, an
+    /// expected refusal once per page load.
     func notePageError(_ detail: String) {
         switch PageErrorTriage.verdict(for: detail) {
         case .error:
             EventLog.shared.log(.window, "page error — \(detail)")
+        case let .missingChromiumAPI(name):
+            EventLog.shared.log(
+                .window,
+                "page error — Steam's UI called \(name), a Chromium API WebKit does not have; "
+                    + "supply it in supplyChromiumSurface (steamclient_shim.js) — \(detail)",
+            )
         case let .expected(sentence):
             if loggedRefusals.insert(sentence).inserted {
                 EventLog.shared.log(.page, "expected: \(sentence)")
@@ -338,8 +322,7 @@ final class SteamWebHost {
     @ObservationIgnored var installWizardToReopen: String?
     /// The refused-call messages already logged (``noteSteamCallFailure(_:)``).
     @ObservationIgnored var loggedSteamCallFailures: Set<String> = []
-    /// The latest pass of the energy preference mirror, which the next one
-    /// waits behind.
+    /// The latest energy-preference pass; the next one waits behind it.
     @ObservationIgnored var energyUpdate: Task<Void, Never>?
     /// The game's first window is up (``GameLaunchWatch``) — story over.
     func gameWindowDidAppear() {
@@ -349,12 +332,10 @@ final class SteamWebHost {
         activeLaunch = nil
     }
 
-    /// A Quick Launch program was pressed. The client never hears of these,
-    /// so the app tells their launch story itself, in the same three beats a
-    /// Steam launch gets: the row's status line at once, …
-    /// Answers the ticket the line was opened with, or nil when a launch of
-    /// this program is already under way: that launch owns the line, and a
-    /// press made meanwhile (the daemon answers it 409) changes nothing.
+    /// A Quick Launch program was pressed, which the client never hears of:
+    /// opens the row's status line. Answers the line's ticket, or nil when a
+    /// launch of this program already owns the line (the daemon answers that
+    /// press 409).
     func beginProgramLaunch(appID: Int) -> UUID? {
         if activeLaunch?.appID == appID { return nil }
         let launch = GameLaunch(appID: appID, detail: String(localized: "Starting…"))
@@ -364,11 +345,11 @@ final class SteamWebHost {
     }
 
     /// A program's launch is with the helper: the watch and the recorder take
-    /// their marks now, before the process can write ahead of the reply.
+    /// their marks before the process can write ahead of the reply.
     var onProgramLaunchPressed: ((Int) -> Void)?
 
-    /// … then, once the helper has spawned it, the window watch and the run
-    /// record, which ``onGameLaunchStart`` opens for every launch, …
+    /// The helper spawned the program: starts the window watch and run record
+    /// through ``onGameLaunchStart``.
     func programDidStart(appID: Int) {
         let ticket = activeLaunch?.appID == appID ? activeLaunch?.ticket : nil
         setLaunch(
@@ -378,8 +359,8 @@ final class SteamWebHost {
         onGameLaunchStart?(appID)
     }
 
-    /// … or, when the helper started nothing, the status line cleared again
-    /// by the press that opened it, and by no other.
+    /// The helper started nothing: clears the status line, only for the
+    /// press whose ticket opened it.
     func endProgramLaunch(appID: Int, ticket: UUID?) {
         guard let ticket, activeLaunch?.appID == appID, activeLaunch?.ticket == ticket else { return }
         launchClear?.cancel()
@@ -412,9 +393,8 @@ final class SteamWebHost {
 
     // MARK: - Boot
 
-    /// Starts Steam's UI at launch rather than on first window open, mirroring
-    /// the client itself: by the time the user asks for a window, the UI is
-    /// already running and the window can be handed over immediately.
+    /// Starts Steam's UI at launch, as the client does, so a window the user
+    /// asks for can be handed over immediately.
     func bootstrap() {
         guard context == nil else { return }
         installMenuDismissalGuard()
@@ -424,18 +404,19 @@ final class SteamWebHost {
         createContextPage()
     }
 
-    /// Tears the context page down to nothing and boots a fresh one: a new web
-    /// view, a new web content process, new delegates. The rung above
-    /// `reload()`, for the page a reload cannot bring back: a web view whose
-    /// content process is gone or wedged loads nothing, while WebKit's
-    /// networking process keeps its socket to the bridge open — so the bridge
-    /// goes on sending every eval into that socket and every one times out.
+    /// Boots a fresh context page: new web view, web content process and
+    /// delegates. The rung above `reload()`: a web view whose content process
+    /// is gone or wedged loads nothing, while WebKit's networking process
+    /// keeps its socket to the bridge open and every eval times out.
     func rebuildContextPage() {
         EventLog.shared.log(
             .page, "rebuilding the UI page from scratch (\(popups.count) popups detached)",
         )
+        // A desktop window on screen is shown again when the new page adopts it.
+        let wasShowingDesktop = desktop?.nsWindow?.isVisible == true || desktopShowIsPending
         detachPopups(reason: .pageTeardown)
         desktop = nil
+        desktopShowIsPending = wasShowingDesktop
         context?.webView.stopLoading()
         context?.webView.removeFromSuperview()
         context = nil
@@ -452,15 +433,14 @@ final class SteamWebHost {
 
         let configuration = WKWebViewConfiguration()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
-        configuration.preferences.setValue(true, forKey: "developerExtrasEnabled")
+        configuration.preferences.setValue(WebInspection.isAllowed, forKey: "developerExtrasEnabled")
         configuration.userContentController.addScriptMessageHandler(
             coordinator, contentWorld: .page, name: SteamWebCoordinator.handlerName,
         )
 
         let webView = makeWebView(configuration: configuration)
-        // The name deliberately mirrors the title of the real client's context
-        // page this window stands in for; it travels back to Steam through
-        // GetWindowRestoreDetails.
+        // The real client's context page title; it travels back to Steam
+        // through GetWindowRestoreDetails.
         let page = SteamWindow(
             webView: webView,
             role: .context,
@@ -471,15 +451,11 @@ final class SteamWebHost {
         )
         context = page
 
-        // The context renders nothing, but WebKit only schedules a web view
-        // that lives in a window. A window with no size and no opacity at the
-        // origin schedules it exactly as an on-screen one does — measured:
-        // the page keeps `document.visibilityState == "visible"` and its
-        // animation frames at 60 Hz, because occlusion detection is off for
-        // this view — and it is not a phantom in `/windows`, in the window
-        // server's lists, or on a display the user just plugged in. The web
-        // view keeps its own 1280×800 frame inside it, so the page's viewport
-        // is the size Steam's UI expects rather than nothing.
+        // WebKit only schedules a web view that lives in a window. A
+        // zero-size, transparent window at the origin keeps the page
+        // `visible` with 60 Hz animation frames (occlusion detection is off
+        // for this view) without showing up anywhere. The web view keeps its
+        // 1280×800 frame, the viewport Steam's UI expects.
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: .zero),
             styleMask: [.borderless],
@@ -513,8 +489,7 @@ final class SteamWebHost {
 
     func reload() {
         EventLog.shared.log(.page, "reloading the UI page (\(popups.count) popups detached)")
-        // A Steam window on screen comes back on screen: the reload rebuilds it,
-        // and the adoption shows it again.
+        // A desktop window on screen is shown again when the reload adopts it.
         let wasShowingDesktop = desktop?.nsWindow?.isVisible == true || desktopShowIsPending
         detachPopups(reason: .pageTeardown, deferringDisposal: true)
         desktop = nil
@@ -524,24 +499,37 @@ final class SteamWebHost {
         if let webView = context?.webView { loadContextPage(webView) }
     }
 
-    /// Brings every Steam window in line with a changed ``StreamerMode``.
-    ///
-    /// The mask is part of the served page and of each web view's
-    /// configuration, so the page is reloaded: the served `index.html` is
-    /// built again with or without it, and Steam re-creates its popups and
-    /// their web views from the fresh page. A reload rather than a live undo,
-    /// because text the mask already rewrote has no record of what it was.
-    /// A desktop window on screen is shown again once the reload adopts it.
+    /// Brings every Steam window in line with a changed ``StreamerMode`` by
+    /// reloading the page: the mask is part of the served page and each web
+    /// view's configuration, and text it already rewrote cannot be restored.
     func applyStreamerMode() {
         guard context != nil else { return }
+        guard !isAwaitingSignIn else {
+            EventLog.shared.log(
+                .page,
+                "streamer mode \(StreamerMode.isOn ? "on" : "off") — applies at the next reload; "
+                    + "reloading at the login window would quit Steam",
+            )
+            return
+        }
         EventLog.shared.log(.page, "streamer mode \(StreamerMode.isOn ? "on" : "off") — reloading the UI page")
         reload()
     }
 
-    /// Whether a detach loop over every popup is running. The backstop under
-    /// ``SteamWindow/DetachReason``: a detach that reaches
-    /// ``windowDidClose(_:reason:)`` by some other route while the page under
-    /// it is going still says nothing to Steam.
+    /// A reload a person asked for. Refused at the login window: a reload
+    /// detaches the login popup, Steam reads that as the user closing it, and
+    /// quits.
+    func reloadAskedByUser() {
+        guard !isAwaitingSignIn else {
+            EventLog.shared.log(.page, "reload asked for at the login window — refused, it would quit Steam")
+            return
+        }
+        reload()
+    }
+
+    /// Whether a detach loop over every popup is running, so a detach that
+    /// reaches ``windowDidClose(_:reason:)`` by another route during page
+    /// teardown still says nothing to Steam.
     private var isTearingDownPage = false
 
     /// Drops every adopted popup, telling each why. One writer for all three
@@ -572,16 +560,23 @@ final class SteamWebHost {
         }
     }
 
-    /// Clears the windows a dead client left on screen — its library is frozen
-    /// and dimmed once nothing is behind it, and leaving it up for the length
-    /// of a restart is the "stuck, dimmed Steam window" the user sees. The
-    /// fresh client adopts its own windows when it boots; the context page
-    /// stays, so this is lighter than a full reload.
+    /// Clears the windows a dead client left on screen, frozen and dimmed,
+    /// keeping the context page; the fresh client's windows are adopted when
+    /// it boots.
     func dismissWindows(reason: SteamWindow.DetachReason = .pageTeardown) {
         guard desktop != nil || !popups.isEmpty else { return }
+        // A desktop window on screen comes back when the fresh client's page
+        // adopts it, in front only if the app was in front: a restart nobody
+        // asked for must not take the keyboard from another app.
+        let wasShowingDesktop = reason == .pageTeardown
+            && (desktop?.nsWindow?.isVisible == true || desktopShowIsPending)
         detachPopups(reason: reason)
         desktop = nil
         desktopWasClosed = true
+        if wasShowingDesktop {
+            desktopShowIsPending = true
+            pendingShowActivates = NSApp.isActive
+        }
         status = "reconnecting"
     }
 
@@ -589,21 +584,15 @@ final class SteamWebHost {
     /// page when the user closed it, and otherwise asking the booting UI for
     /// the library.
     ///
-    /// Rebuilding is a page reload rather than a request for a new window,
-    /// because the window model is the client's: `UpdateDesiredWindows` is
-    /// driven by a native callback, and a window instance recreated by hand
-    /// never renders its popup (measured — the instance appears, its
-    /// `BrowserWindow` stays nil, and `SteamClient.UI.EnsureMainWindowCreated`
-    /// reaches the bottle's client, not this page). A reload boots the UI the
-    /// way it boots at launch, and the desktop window is adopted a second or
-    /// so later.
+    /// Rebuilding is a page reload: a window instance recreated by hand never
+    /// renders its popup (its `BrowserWindow` stays nil, and
+    /// `SteamClient.UI.EnsureMainWindowCreated` reaches the bottle's client).
+    /// The reloaded desktop window is adopted a second or so later.
     func showSteam() {
         if let loginWindow, isAwaitingSignIn {
-            // Signed out, the window the user is asking for is the login
-            // popup. The desktop window can exist beside it, but a signed-out
-            // client never boots its stores, so it would show empty and fail
-            // to route; and a reload would detach the popup, which Steam reads
-            // as the user closing its sign-in window, and quits.
+            // Signed out, the window to show is the login popup: a signed-out
+            // desktop window shows empty, and a reload would quit Steam (see
+            // ``isAwaitingSignIn``).
             EventLog.shared.log(
                 .window, "asked for Steam while signed out — bringing the login window forward",
             )
@@ -612,12 +601,8 @@ final class SteamWebHost {
             return
         }
         if let desktop {
-            // The window exists from the moment Steam's UI boots, but on no
-            // route — a `-silent` client is the same until its tray item is
-            // clicked. Routing it is what fills it, and it happens the first
-            // time someone actually asks for the window rather than at
-            // launch: a menu-bar app that puts a window on screen at login
-            // is not a menu-bar app.
+            // The window boots on no route, like a `-silent` client; it is
+            // routed the first time someone asks for it, never at launch.
             EventLog.shared.log(
                 .window,
                 "asked for Steam — its window exists"
@@ -637,11 +622,10 @@ final class SteamWebHost {
         // was frontmost without keyboard ownership.
         ActivationPolicy.becomeRegular(forAWindowWithin: ActivationPolicy.graceForAPromisedWindow)
         NSApp.activate()
-        // The window the user asked for does not exist yet: a reload boots
-        // the UI and Steam re-creates its desktop window hidden, on the
-        // route it had. Nothing else would ever show it, so the request is
-        // held until the adoption it is waiting for.
+        // Steam re-creates its desktop window hidden, so the request is held
+        // until the adoption.
         desktopShowIsPending = true
+        pendingShowActivates = true
         if desktopWasClosed {
             EventLog.shared.log(
                 .window,
@@ -659,28 +643,29 @@ final class SteamWebHost {
         }
     }
 
-    /// Whether a ``showSteam`` found no desktop window and is waiting for the
-    /// one the page is building. Cleared by the adoption that answers it, and
-    /// by a close, which is a newer statement of what the user wants.
+    /// Whether a ``showSteam`` is waiting for the desktop window the page is
+    /// building. Cleared by that adoption, and by a close.
     private var desktopShowIsPending = false
 
-    /// Ends the Steam UI from our side, the way the window's close button
-    /// does. Exposed so the control endpoint (and anything driving the app)
-    /// can put Steam away without a click.
+    /// Whether the pending show brings the window to the front: true for a
+    /// show someone asked for, and for a window that was in front when its
+    /// client restarted.
+    private var pendingShowActivates = true
+
+    /// How long after its adoption a booting desktop page goes on asking for
+    /// focus.
+    private static let bootingPageAsksForFocus: Duration = .seconds(20)
+
+    /// Closes the desktop window as its close button does, for the control
+    /// endpoint.
     func closeSteam() {
         desktop?.close()
     }
 
-    /// One page's web process is every page's web process — they share a
-    /// pool — so a single death is reported once per hosted view, fourteen
-    /// times over. The first report that matters does the recovery and the
-    /// rest are dropped; without this the reloads pile up inside each other
-    /// and the boot that follows has to be reloaded again.
-    ///
-    /// The context page is the whole of Steam's JavaScript and the desktop
-    /// window is rebuilt from it, so both take the same reload the supervisor
-    /// uses. Any other popup is Steam's to re-create: detaching tells its
-    /// popup manager the window is gone.
+    /// The pages share one web process, so a single death is reported once
+    /// per hosted view; the first report for the context or desktop reloads
+    /// the page and the rest are dropped, or the reloads pile up. Any other
+    /// popup is detached for Steam to re-create.
     func webProcessDidTerminate(for webView: WKWebView) {
         let window = self.window(for: webView)
         switch window?.role {
@@ -692,11 +677,12 @@ final class SteamWebHost {
                 "web content process died (\(window?.name ?? "an unadopted page")) — rebuilding the UI",
             )
             reload()
-            // The flag normally clears when the desktop window is adopted; this
-            // is the backstop for a reload that never gets that far, so a
-            // second death is not ignored forever.
-            Task(name: "Web process recovery backstop") {
+            // Adoption clears the flag; this backstop covers a reload that
+            // never gets there. Each recovery has its own, ended with it.
+            recoveryBackstop?.cancel()
+            recoveryBackstop = Task(name: "Web process recovery backstop") {
                 try? await Task.sleep(for: .seconds(30))
+                guard !Task.isCancelled else { return }
                 isRecoveringFromWebProcessDeath = false
             }
         default:
@@ -704,18 +690,23 @@ final class SteamWebHost {
         }
     }
 
-    private var isRecoveringFromWebProcessDeath = false
+    private var isRecoveringFromWebProcessDeath = false {
+        didSet {
+            if !isRecoveringFromWebProcessDeath { recoveryBackstop?.cancel() }
+        }
+    }
 
-    /// Whether the desktop window existed and the user closed it — the state
-    /// that separates "rebuild the page" from "the UI is still booting".
+    @ObservationIgnored private var recoveryBackstop: Task<Void, Never>?
+
+    /// Whether the desktop window existed and was closed, which separates
+    /// "rebuild the page" from "the UI is still booting".
     private var desktopWasClosed = false
 
-    /// Whether this desktop window has been sent to a route yet. A freshly
-    /// adopted one renders nothing until it is.
+    /// Whether this desktop window has been routed; until then it renders
+    /// nothing.
     var hasRoutedDesktop = false
 
-    /// Whether a route is being retried, so a second ask joins the first
-    /// rather than racing it onto the same window.
+    /// Whether a route is being retried, so a second ask does not race it.
     var isRoutingDesktop = false
 
     func storeBrowserViewStatuses() -> [BrowserViewChild.Status] {
@@ -725,8 +716,6 @@ final class SteamWebHost {
     // MARK: - Popup adoption
 
     func windowDidAdopt(_ window: SteamWindow) {
-        // The name is what classifies a popup, so an unexpected window on
-        // screen can be traced to the name Steam gave it.
         EventLog.shared.log(.window, "popup adopted: \(window.name) as \(window.role)")
         refreshLoginWindowState()
         defer { logWindowInventory("adopting \(window.name)") }
@@ -760,11 +749,7 @@ final class SteamWebHost {
         // Keep Steam's original Windows title strip and buttons. The host
         // only supplies the OS drag operation that CEF app-region requires.
         window.webView.evaluateJavaScript(SteamDesktopChrome.script)
-        // The Mac compatibility strip on game pages, in the slot Steam's own
-        // Deck strip leaves empty on a desktop client.
         applyCompatibilityStrip()
-        // The choice between a game's macOS and Windows builds, where the
-        // engine runs macOS builds.
         applyNativeBuilds()
         Task(name: "Register game-action events") {
             let result = await evaluateInContext(Self.gameActionScript)
@@ -772,11 +757,12 @@ final class SteamWebHost {
         }
         installContextScripts()
         refreshRecentGamesWhenLoaded()
-        // The user asked for the window before it existed; this is it.
         if desktopShowIsPending {
             desktopShowIsPending = false
             routeDesktop()
-            window.show(activating: true)
+            if !pendingShowActivates { window.staysBehindUntil = .now + Self.bootingPageAsksForFocus }
+            window.show(activating: pendingShowActivates)
+            pendingShowActivates = true
             reopenInstallWizardIfNeeded()
         }
     }
@@ -792,13 +778,10 @@ final class SteamWebHost {
             logWindowInventory("closing \(window.name)")
         }
         // Steam learns a popup is gone from its document's `unload`, which
-        // WebKit ties to the page's teardown rather than to the window
-        // closing. Only a popup that went on its own is owed that word: a
-        // teardown takes the listeners with it, and telling Steam anyway runs
-        // `CPopup.OnClose`, which for the login window is the user closing it
-        // — and closing it quits Steam. Menus are left out: Steam keeps one
-        // per window and reopens it by name, and the app reaps them wholesale
-        // when the desktop's page goes.
+        // WebKit ties to page teardown. Only a popup that went on its own is
+        // owed it: during a teardown it runs `CPopup.OnClose`, which for the
+        // login window quits Steam. Menus are reopened by name and reaped
+        // with the desktop's page.
         if reason == .steamClosedIt, !isTearingDownPage,
            window !== desktop, window.role != .menu, window.role != .context {
             notifyPopupUnloaded(named: window.name)
@@ -811,12 +794,9 @@ final class SteamWebHost {
         desktop = nil
         desktopWasClosed = true
         desktopShowIsPending = false
-        // Steam's context menus are per-window popups it creates lazily and
-        // then keeps: a dozen hidden web views accumulate behind one desktop
-        // window, and closing that window from our side leaves them orphaned
-        // (Steam only reaps them when it tears the window down itself). They
-        // belong to the page that just went, so they go with it — otherwise
-        // every close/open cycle strands another dozen.
+        // Steam keeps a dozen hidden context-menu popups per desktop window
+        // and reaps them only when it tears the window down itself; without
+        // this, every close/open cycle strands another dozen.
         for popup in popups.values where popup.role == .menu {
             popup.detach(reason: .pageTeardown)
         }

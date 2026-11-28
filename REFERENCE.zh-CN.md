@@ -6,7 +6,9 @@
 
 [社区兼容性数据库](https://kagerou.glass/sevoflurane/games/?lang=zh-CN)可以查看游戏在不同 Mac 和渲染器上的运行情况。数据来自玩家开启**共享运行统计数据**后，由 Sevoflurane 自动记录的实际游玩过程。每次共享包含引擎、渲染器、硬件、分辨率、游玩时的帧率和结束方式，数据库再根据这些记录判断运行情况。
 
-想贡献数据，在**设置 › 通用 › 社区 › 共享运行统计数据**中开启，然后照常玩就好。有人分享运行记录后，游戏就会出现在数据库里。
+想贡献数据，在**设置 › 通用 › 隐私 › 共享运行统计数据**中开启，然后照常玩就好。有人分享运行记录后，游戏就会出现在数据库里。
+
+有一个 App 要通过另一个 App 来用：在 **Wallpaper Engine** 的创意工坊订阅壁纸，同一位开发者的免费 App [Phosphene](https://kagerou.glass/phosphene/?from=sevoflurane) 就会找到它们，并作为 Mac 的墙纸播放。它的页面会这样说明，点“开始”会打开创意工坊并推荐 Phosphene，Mac 筛选也会保留它。
 
 <p align="center"><a href="https://kagerou.glass/sevoflurane/games/?lang=zh-CN"><img src=".github/compatibility.zh-CN.svg" alt="看看你的游戏能不能玩 — 社区游戏兼容性数据库" width="360" height="80"></a></p>
 
@@ -57,11 +59,11 @@ macOS 版本在 Wine 之外原生运行，仍通过 Sevoflurane 的 Steam 登录
 
 ## 遇到问题
 
-**设置 › 关于 › 存储诊断信息…** 会保存一个 ZIP，包含日志、`sevo doctor` 报告、引擎信息、Steam 自身的日志和最近的崩溃报告。里面的每个文件都会移除账户名、个人文件夹路径、Mac 名称和 Steam ID；分享前还是建议自己看一遍。也可以在终端运行 `sevo diag`。
+**设置 › 关于 › 存储诊断信息** 会保存一个 ZIP，包含日志、`sevo doctor` 报告、引擎信息、Steam 自身的日志和最近的崩溃报告。里面的每个文件都会移除账户名、个人文件夹路径、Mac 名称和 Steam ID；分享前还是建议自己看一遍。也可以在终端运行 `sevo diag`。
 
 游戏崩溃、卡死后被看门狗结束，或在启动时报错退出时，Sevoflurane 会询问是否向开发者发送这次运行的脱敏报告。即使游戏自带的崩溃处理程序悄悄结束了它，也算作崩溃。选择“不再询问”即可关闭这个提示。
 
-主要日志在 `~/Library/Logs/Sevoflurane.log` 和 `~/Library/Logs/Sevoflurane-wine.log`。Wine 日志始终记录错误和异常，所以游戏自行退出也会留下线索。“设置 › 诊断”控制每次运行的记录量；如果还不够，可以在“设置 › 引擎”开启记录游戏加载的每个库。`sevo runs` 会列出每次启动所用的环境和结束方式，“报告”窗口会显示同样的记录，以及崩溃留下的信息。
+主要日志在 `~/Library/Logs/Sevoflurane.log` 和 `~/Library/Logs/Sevoflurane-wine.log`。Wine 日志始终记录错误和异常，所以游戏自行退出也会留下线索。“设置 › 诊断”控制每次运行的记录量；如果还不够，可以在同一面板开启“记录游戏加载的每个库”。`sevo runs` 会列出每次启动所用的环境和结束方式，“报告”窗口会显示同样的记录，以及崩溃留下的信息。
 
 请使用 [Issue 模板](https://github.com/kageroumado/sevoflurane/issues/new/choose)反馈问题。调试和参与开发的方法见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
@@ -98,17 +100,19 @@ sevo run PROGRAM [ARGS]
 sevo debug on|off|status
 sevo streamer on|off|status
 sevo sync sweep [--json]
+sevo steam audit [--bundle FOLDER] [--json]
 sevo eval 'JS'
 sevo cdp 'JS' [TARGET]
+sevo control [--post] /PATH
 sevo benchmark
 sevo logs [--tail N] [-f] [--wine]
 ```
 
-`sevo recover --deep` 还会清除网页缓存并修复客户端。`sevo sync sweep` 请 msync+ 唤醒睡在已可用对象上的线程（例如游戏退出时恰好在设置客户端等待的某个对象，导致 steam.exe 主线程一直沉睡），并指出是哪个对象、还有谁共享它。`sevo diag save` 保存报告时，会附带容器中 Steam 自身的引导、连接、webhelper、游戏进程和控制台日志；加上 `--no-steam-logs` 可以省略这些日志。`sevo perf compare` 会比较设置更改前后，游戏的平均帧率和 1% low 是否有可测量的变化；`sevo holds` 会列出是什么让显示器保持唤醒。
+`sevo recover --deep` 还会清除网页缓存并修复客户端。`sevo sync sweep` 请 msync+ 唤醒睡在已可用对象上的线程（例如游戏退出时恰好在设置客户端等待的某个对象，导致 steam.exe 主线程一直沉睡），并指出是哪个对象、还有谁共享它。`sevo steam audit` 读取某个 Steam 客户端的 `steamui` 文件（默认是容器里的，也可以用 `--bundle` 指定文件夹），列出 Sevoflurane 依赖、而该客户端缺失或已改动的 Steam 界面内部项；只要有缺失项就以 1 退出，并且不会启动任何程序。`sevo diag save` 保存报告时，会附带容器中 Steam 自身的引导、连接、webhelper、游戏进程和控制台日志；加上 `--no-steam-logs` 可以省略这些日志。`sevo perf compare` 会比较设置更改前后，游戏的平均帧率和 1% low 是否有可测量的变化；`sevo holds` 会列出是什么让显示器保持唤醒。
 
 退出码：0 表示成功，1 表示操作失败，2 表示调用方式无效，3 表示安装不完整，4 表示无法连接客户端。App 运行时，客户端的启动、退出和重启等命令会经过它的监管程序。
 
-`sevo`、App 和它的辅助程序通过本机回环端口通信，这些端口只响应你的 macOS 账户：每个请求都带有保存在 `~/Library/Application Support/Sevoflurane/Control/token` 中的令牌，只有你能读取。同一台 Mac 上的其他账户无法操控容器。`sevo engine use` 和 MCP 的 `engine_use` 工具只接受 CrossOver，或 Sevoflurane 的 `Engines` 文件夹里某个引擎文件夹的名称，不接受文件夹以外的路径。
+`sevo`、App 和它的辅助程序通过本机回环端口通信，这些端口只响应你的 macOS 账户：每个请求都用保存在 `~/Library/Application Support/Sevoflurane/Control/token` 中的令牌签名，只有你能读取；Steam 的页面则凭每次启动时生成的密钥与 App 通信。同一台 Mac 上的其他账户无法操控 App 和它的辅助程序。Steam 客户端自带的调试端口（`8765`）属于 Chromium，不验证任何凭据，所以在与不受信任的账户共用的 Mac 上，Steam 运行期间仍可被这些账户访问。`sevo engine use` 和 MCP 的 `engine_use` 工具只接受 CrossOver，或 Sevoflurane 的 `Engines` 文件夹里某个引擎文件夹的名称，不接受文件夹以外的路径。
 
 ### MCP
 
@@ -275,6 +279,8 @@ msync 是 CrossOver 的同步后端。Windows 的事件、互斥体和信号量�
 - 游戏点击关闭按钮后没有响应时，可以选择继续等待或结束游戏。
 - 通过 Steam 的“停止”按钮或 `sevo app terminate` 停止游戏时，会先完整结束它的所有进程，再通知 Steam，因此主动停止不会留下“意外退出”对话框或崩溃报告。
 - NW.js 游戏（包括 RPG Maker MV 和 MZ）使用 macOS 运行时运行，保留 Steam 游戏时长和成就。
+  检测到的 NW.js 游戏默认原生运行；通过 greenworks 使用 Steam 云存档的游戏留在 Wine 中，
+  `sevo app config <id> runner wine` 可将游戏改回 Wine。
 - Steam 提供 macOS 版的游戏，可以把 Mac 版本交给 Valve 的 Steam for Mac；游戏尚未安装时，会打开它的安装页面。可在“设置 › 游戏”或菜单栏里的游戏菜单中按游戏设置；兼容性条的详情中可以单次以这种方式运行。在能自己运行 macOS 版本的引擎上，这是一个默认关闭的选项，位于“设置 › 通用 › Steam for Mac”。
 - 在支持 macOS 版本 Steam Play 的引擎上，这里的 Steam 会自己安装并运行游戏的 macOS 版本。点“安装”会询问要哪个版本，并列出每个版本的下载大小和兼容性评级；游戏栏里的“版本”可以切换已安装的游戏，并先说明要下载多少。Steam 拒绝切换时，菜单会说明并提供“重试”。
 - 有 macOS 版本的游戏在“属性 › 兼容性”中也可以设置，和 Linux 版 Steam 一样：“强制使用特定 Steam Play 兼容性工具”中列有 Native macOS version。游戏库会给设为它的游戏加上苹果标记。
@@ -319,9 +325,10 @@ msync 是 CrossOver 的同步后端。Windows 的事件、互斥体和信号量�
 - 首次运行时，macOS 会要求批准辅助程序（系统设置 › 通用 › 登录项与扩展）。未批准时 Steam 无法启动，App 会说明原因。
 - 系统负载较高时（其他 App 占用处理器、内存压力、温度、低电量模式），辅助程序会把判定 Steam 卡死前的等待时间延长到平时的两到三倍，并在日志中记录原因。
 - Wine 服务器退出后，残留进程会自动结束（`sevo orphans` 可以列出它们）。
-- Steam 客户端卡在主线程时，每 30 秒向该线程提出的三个问题会发现它；在任何重启之前，会先进行一次 msync+ 丢失唤醒扫描（游戏退出后仍在沉睡的线程会被原地唤醒），并把进程采样到 `~/Library/Logs`，以便查明它在等什么；重启本身若卡住，会通过强制退出客户端来解开。
-- **设置 › 恢复**：重启或强制退出 Steam、取消卡住的菜单、修复辅助程序或容器、重新安装着色器编译器、重启 Windows、清除着色器缓存、重建 Steam 环境（保留游戏和存档）。
-- **常见问题**：内置指南根据你看到的现象提供修复方法，包括缺少 DLL、黑屏、文字变方框、模组不生效、开场视频黑屏、菜单卡死、辅助程序无法启动。
+- Steam 客户端卡在主线程时，每 30 秒向该线程提出的三个问题会发现它；在任何重启之前，会先进行一次 msync+ 丢失唤醒扫描（游戏退出后仍在沉睡的线程会被原地唤醒）；重启本身若卡住，会通过强制退出客户端来解开。
+- 客户端停止应答（主线程或 DevTools 端口）而被重启之前，会先对 `steam.exe` 及其网页辅助进程采样，并把采样（gzip 压缩）、Wine 日志的末尾和 Steam 在此期间写下的转储存入 `~/Library/Logs/Sevoflurane-stuck-steam` 下单独的文件夹，以便查明它在等什么。事件日志会指出在该日志中找到的已知故障。每次最多保留 32 MB，总共 128 MB，最旧的先删除。
+- **设置 › 恢复**：重启或强制退出 Steam、关闭卡住的菜单、修复辅助程序或 Steam 安装、重新安装着色器编译器、重启 Windows、清除着色器缓存、重建容器（保留游戏和存档）、打开 Wine 配置。
+- **常见问题**：内置指南根据你看到的现象提供修复方法，包括缺少 DLL、黑屏、文字变方框、模组不生效、开场视频黑屏、菜单卡死、辅助程序无法启动；每一行都会打开对应的设置。
 
 ### 社区游戏数据库
 
@@ -329,7 +336,7 @@ msync 是 CrossOver 的同步后端。Windows 的事件、互斥体和信号量�
 
 ### 诊断
 
-- 三种记录级别。“始终记录”：运行记录、帧时间轨迹、事件日志、Wine 错误，以及崩溃后的报告。“诊断”额外记录异常、渲染器日志，并在每次运行后生成报告。“全部”针对单款游戏再加上库加载、图形日志、小型转储和宿主进程采样。
+- 三种记录级别。“标准”：运行记录、帧时间轨迹、事件日志、Wine 错误，以及崩溃后的报告。“诊断”额外记录异常、渲染器日志，并在每次运行后生成报告。“全部”针对单款游戏再加上库加载、图形日志、小型转储和宿主进程采样。
 - 调试模式：在一次会话内收集报告所需的全部信息。
 - “报告”窗口：显示每次运行所用的环境、结束方式、错误，以及对已知故障的直白解释。可以保存 ZIP，或打开本 fork 的 GitHub Issue 页面（不自动填入诊断数据）。
 - 崩溃或被看门狗结束后，可选择保存本地诊断。

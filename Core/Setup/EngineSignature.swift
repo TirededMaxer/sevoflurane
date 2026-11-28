@@ -1,34 +1,37 @@
 import CryptoKit
 import Foundation
 
-/// The trust anchor for everything the engine pipeline downloads: an Ed25519
-/// public key compiled into the app, whose private half signs every engine
-/// release (`dormison/build-macos/publish-engine.sh`). A release asset's
-/// signature is the raw 64-byte Ed25519 signature over the asset's bytes,
-/// base64, in a sibling file named `<asset>.sig`; the manifest is signed the
-/// same way (`engine.json.sig`). Verification happens before a manifest is
-/// trusted and before a tarball is opened, so a compromised release feed or
-/// asset store cannot hand the app an engine it did not sign.
+/// The trust anchor for engine downloads: pinned Ed25519 public keys whose
+/// private halves sign releases (`dormison/build-macos/publish-engine.sh`).
+/// A signature from any pinned key is accepted. Each asset, and the manifest
+/// (`engine.json.sig`), has a sibling `<asset>.sig` holding the base64 raw
+/// 64-byte signature, verified before the manifest is trusted or a tarball
+/// opened.
 ///
-/// The key is a source constant rather than an Info.plist entry: `sevo`
-/// shares these sources and runs from `Contents/Helpers` with no bundle of its
-/// own, and one definition cannot drift.
+/// The keys are source constants because `sevo` shares these sources and
+/// runs from `Contents/Helpers` with no bundle of its own.
 nonisolated enum EngineSignature {
-    /// Raw 32-byte Ed25519 public key, base64. The private half is
-    /// `infrastructure/publish/keys/dormison-ed25519.pem`.
-    static let pinnedPublicKeyBase64 = "7uDuIZdCZyobjZcPL12zL+UNOCpHSvLXvVRFHA7bzzA="
+    /// Raw 32-byte Ed25519 public keys, base64. The private halves stay
+    /// outside every repository. A new key is pinned for a few releases
+    /// before anything is signed with it, and the manifest's `minAppVersion`
+    /// turns away an app that pins only the key before.
+    static let pinnedPublicKeysBase64 = [
+        // dormison-ed25519-2026-10.pem, pinned since 1.8.0.
+        "5sQ6cDQSthaMVF3fZEVs9hTvnn0j2WZ2OuKOeNvBmPM=",
+    ]
 
     /// Release assets are accepted only from these repositories, over HTTPS.
     static let allowedAssetPathPrefixes = [
         "/kageroumado/dormison/releases/download/",
     ]
 
-    static var pinnedKey: Curve25519.Signing.PublicKey {
+    static var pinnedKeys: [Curve25519.Signing.PublicKey] {
         get throws {
-            guard let raw = Data(base64Encoded: pinnedPublicKeyBase64),
-                  let key = try? Curve25519.Signing.PublicKey(rawRepresentation: raw)
-            else { throw Failure.keyMissing }
-            return key
+            let keys = pinnedPublicKeysBase64.compactMap { encoded in
+                Data(base64Encoded: encoded).flatMap { try? Curve25519.Signing.PublicKey(rawRepresentation: $0) }
+            }
+            guard keys.count == pinnedPublicKeysBase64.count else { throw Failure.keyMissing }
+            return keys
         }
     }
 
@@ -37,7 +40,7 @@ nonisolated enum EngineSignature {
         URL(string: asset.absoluteString + ".sig") ?? asset.appendingPathExtension("sig")
     }
 
-    /// HTTPS, on github.com, under one of the release-download paths we publish to.
+    /// HTTPS, github.com, under an allowed release-download path.
     static func isAllowedAssetURL(_ url: URL) -> Bool {
         guard url.scheme?.lowercased() == "https",
               url.host()?.lowercased() == "github.com",
@@ -57,21 +60,25 @@ nonisolated enum EngineSignature {
         return signature
     }
 
-    /// Verifies `signatureFile` over `message` with the pinned key.
+    /// Verifies with `key`, or with any pinned key.
     static func verify(
         _ message: some DataProtocol, signatureFile: Data, subject: String,
         key: Curve25519.Signing.PublicKey? = nil,
     ) throws {
-        let key = try key ?? pinnedKey
+        try verify(message, signatureFile: signatureFile, subject: subject, keys: key.map { [$0] } ?? pinnedKeys)
+    }
+
+    /// Verifies `signatureFile` over `message` with any of `keys`.
+    static func verify(
+        _ message: some DataProtocol, signatureFile: Data, subject: String, keys: [Curve25519.Signing.PublicKey],
+    ) throws {
         let signature = try signature(fromFile: signatureFile)
-        guard key.isValidSignature(signature, for: message) else {
+        guard keys.contains(where: { $0.isValidSignature(signature, for: message) }) else {
             throw Failure.signatureInvalid(subject)
         }
     }
 
-    /// Verifies a file on disk without reading it into memory twice: the
-    /// engine tarball is hundreds of MB, and a mapped read is what CryptoKit
-    /// hashes from.
+    /// Verifies a file through a mapped read: the tarball is hundreds of MB.
     static func verify(
         file: URL, signatureFile: Data, key: Curve25519.Signing.PublicKey? = nil,
     ) throws {
@@ -112,7 +119,7 @@ nonisolated enum EngineSignature {
             case .signatureMalformed:
                 "the signature file is not a base64 Ed25519 signature"
             case let .signatureInvalid(subject):
-                "\(subject) does not carry a valid signature from the engine key"
+                "\(subject) does not carry a valid signature from an engine key"
             case let .urlNotAllowed(url):
                 "\(url.absoluteString) is not a release asset of a kageroumado repository"
             }

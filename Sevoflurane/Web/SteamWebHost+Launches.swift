@@ -1,13 +1,14 @@
 import Foundation
 
 extension SteamWebHost {
-    /// One `__gameAction` event from the context page's registrations
-    /// (``gameActionScript``). The trail also lands in the log, so a slow
-    /// launch explains itself after the fact.
+    /// One `__gameAction` event (``gameActionScript``), also logged.
     func noteGameAction(phase: String, appID: String, task: String, actionID: String = "") {
         switch phase {
         case "start":
             lastLoggedLaunchTask = nil
+            // A new action's prompt is new even under a number used before:
+            // Steam numbers actions afresh after a restart.
+            launchOptionAction = nil
             EventLog.shared.log(.client, "launch \(appID): \(task.isEmpty ? "begun" : task)")
             let id = self.appID(fromSteam: appID) ?? 0
             setLaunch(GameLaunch(appID: id, detail: "Preparing…", actionID: Int(actionID)), clearAfter: 180)
@@ -23,19 +24,14 @@ extension SteamWebHost {
             let actionID = activeLaunch?.appID == id ? activeLaunch?.actionID : nil
             setLaunch(GameLaunch(appID: id, detail: Self.launchTaskText(task), actionID: actionID), clearAfter: 180)
         case "end":
-            // The launch flow is done but the engine still has to put up its
-            // first window; GameLaunchWatch ends the story when it does. The
-            // status outlives the flow for as long as that watch runs,
-            // because which app is launching is what every window and every
-            // process the launch starts is attributed to.
+            // The status stays until GameLaunchWatch sees the first window:
+            // windows and processes the launch starts are attributed by it.
             EventLog.shared.log(.client, "launch flow finished — waiting for the game window")
             if var launch = activeLaunch {
                 launch.detail = "Waiting for the game window…"
                 setLaunch(launch, clearAfter: 180)
             }
-            // The end of a launch is the moment the user looks at the window
-            // again, whether a game came up or an error dialog did, so it is
-            // worth one check that there is something to look at.
+            // The user looks at the window again now.
             repairBlankDesktop()
         case "error":
             let id = self.appID(fromSteam: appID) ?? activeLaunch?.appID ?? 0
@@ -62,10 +58,8 @@ extension SteamWebHost {
         SteamShortcuts.appID(fromSteam: steamID, aliases: shortcutPrograms)
     }
 
-    /// Steam's launch-pipeline task names, in user words. `Show*` tasks are
-    /// the launch dialogs (EULA, launch options, playtime controls) — those
-    /// wait on the user, not the machine. Unknown names fall back to the raw
-    /// identifier spaced out: honest beats silent.
+    /// Steam's launch-pipeline task names in user words. `Show*` tasks are
+    /// dialogs waiting on the user; unknown names are spaced out.
     private static func launchTaskText(_ task: String) -> String {
         switch task {
         case "ProcessingInstallScript": "Running the install script…"
@@ -91,14 +85,9 @@ extension SteamWebHost {
     /// the running edge of every app; they come back through the popup message
     /// handler as `__gameAction`.
     ///
-    /// One registration per callback, recorded in a page global, so the script
-    /// can be re-evaluated at any time and only registers what the page is
-    /// missing. A reload drops the global with the page and re-registers,
-    /// which is what a fresh page needs.
-    ///
-    /// `GameSessions.RegisterForAppLifetimeNotifications` is the only place a
-    /// game's exit exists on this side: games are `CreateProcess`ed by
-    /// `Steam.exe` inside the bottle, so the app has no pid to wait on.
+    /// `GameSessions.RegisterForAppLifetimeNotifications` is the only exit
+    /// signal: `Steam.exe` starts games inside the bottle, so the app has no
+    /// pid to wait on.
     static let gameActionScript = """
     (function () {
       if (!window.SteamClient || !SteamClient.Apps

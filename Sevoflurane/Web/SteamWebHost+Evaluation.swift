@@ -2,11 +2,9 @@ import AppKit
 import WebKit
 
 extension SteamWebHost {
-    /// Evaluates a script in the hidden context page and returns its result,
-    /// which the script must produce as a string — structured results cross
-    /// as JSON. The completion-handler API is wrapped by hand because the
-    /// async overlay traps when the script's value is `null`; here a stray
-    /// null answers `nil` instead of crashing.
+    /// Evaluates a script in the context page; the script must return a
+    /// string (JSON for structured results). Wrapped by hand because the
+    /// async overlay traps on a `null` value.
     func evaluateInContext(_ script: String) async -> String? {
         guard let webView = context?.webView else { return nil }
         return await evaluateInWebView(script, webView: webView)
@@ -76,7 +74,7 @@ extension SteamWebHost {
             )
             if handled == nil || handled == "0" {
                 _ = await evaluateInContext(
-                    "SteamClient.URL.ExecuteSteamURL(\(literal)), \"sent\"",
+                    "\(SteamSurface.Call.executeSteamURL.invocation(literal)), \"sent\"",
                 )
             }
         }

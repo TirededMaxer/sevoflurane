@@ -2,10 +2,8 @@ import ArgumentParser
 import Foundation
 
 extension AppCommand {
-    /// One game's settings: what it resolves to and from which level, and
-    /// the game's own values. A value set here is written to the engine's
-    /// per-program env file for every exe
-    /// the game is known to run under.
+    /// One game's settings and the level each resolves from; values go to the
+    /// per-program env file of every exe the game is known to run under.
     struct Config: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             commandName: "config",
@@ -26,6 +24,9 @@ extension AppCommand {
             inherit — the counter shows the frame rate, adds the frame-time \
             card, or adds CPU, GPU, power and temperature), fps-graph (on | \
             off | inherit — overlay 2 with the counter shown, or overlay 1), \
+            video-decoding (hardware | software | inherit — the Mac's \
+            VideoToolbox or GStreamer's own decoders for the game's videos; \
+            software for a video that stays blank), \
             recommended to print what the fix table knows about \
             this game, windows (the values below), upscaler (off | \
             lanczos | metalfx | a shader package's name | inherit — sevo \
@@ -47,7 +48,7 @@ extension AppCommand {
             """,
         )
         @Argument var appid: Int
-        @Argument(help: "renderer | windows | upscaler | filter | mouse | emulate-modeset | processors | dll | env | \(ConfigSwitches.names) | \(ConfigSwitches.counterNames) | runner | build | recommended | detect | exe. Omit to print every setting.")
+        @Argument(help: "renderer | windows | upscaler | filter | mouse | emulate-modeset | processors | dll | env | \(ConfigSwitches.names) | \(ConfigSwitches.counterNames) | video-decoding | runner | build | recommended | detect | exe. Omit to print every setting.")
         var key: String?
         @Argument(help: "New value; for windows: \(WindowTreatment.rungs). Omit to read the key.")
         var value: String?
@@ -61,8 +62,7 @@ extension AppCommand {
             }
             switch key {
             case "recommended":
-                // Read-only on purpose: a recommendation is something to judge,
-                // so it is printed and the user writes the key they agree with.
+                // Printed only: the user writes the keys they agree with.
                 print(Self.recommendedLines(appid, exes: GameConfig.game(appid).exes ?? []))
                 return
             case "detect":
@@ -100,6 +100,9 @@ extension AppCommand {
                 print("\(resolved.value.rawValue) (\(resolved.source))")
             case "fps-limit":
                 let resolved = GameConfig.frameRateLimit(bottle: bottle, game: appid)
+                print("\(resolved.value.rawValue) (\(resolved.source))")
+            case "video-decoding":
+                let resolved = GameConfig.videoDecoding(bottle: bottle, game: appid)
                 print("\(resolved.value.rawValue) (\(resolved.source))")
             case "fps-graph":
                 let resolved = GameConfig.overlayDetail(bottle: bottle, game: appid)
@@ -158,6 +161,9 @@ extension AppCommand {
             case "fps-limit":
                 let limit = try ConfigKeyParsing.frameRateLimit(value)
                 updateGame(bottle: bottle) { $0.frameRateLimit = limit }
+            case "video-decoding":
+                let decoding = try ConfigKeyParsing.videoDecoding(value)
+                updateGame(bottle: bottle) { $0.videoDecoding = decoding }
             case "fps-graph":
                 let on = try ConfigKeyParsing.flag(value, key: key)
                 let shown = GameConfig.fps(bottle: bottle, game: appid).value
@@ -231,8 +237,7 @@ extension AppCommand {
             GameConfig.update(game: appid, bottle: bottle, prefix: SteamBottle.root, change)
         }
 
-        /// Writes, changes or drops one DLL's load order for this game. An
-        /// empty table is removed rather than left as a key that says nothing.
+        /// Writes or drops one DLL's load order; an empty table is removed.
         private func setDLLOverride(_ value: String, bottle: String) throws {
             let parsed = try ConfigKeyParsing.dllOverride(value)
             GameConfig.update(game: appid, bottle: bottle, prefix: SteamBottle.root) { values in
@@ -263,14 +268,12 @@ extension AppCommand {
             }
         }
 
-        /// This game's own variables, one per line.
         private static func environmentLines(_ values: ConfigValues) -> String {
             let lines = UserEnvironment.lines(values.environment)
             return lines.isEmpty ? "none — the bottle's own variables apply" : lines.joined(separator: "\n")
         }
 
-        /// What the fix table says about this game: the keys it names, the
-        /// values it names them with, and the measurement behind each.
+        /// What the fix table recommends for this game, with each reason.
         private static func recommendedLines(_ appid: Int, exes: [String]) -> String {
             let recommendation = KnownFixes.recommended(for: appid, exes: exes)
             guard !recommendation.isEmpty else {
@@ -284,7 +287,6 @@ extension AppCommand {
             }.joined(separator: "\n")
         }
 
-        /// This game's own load orders, one per line.
         private static func overrideLines(_ values: ConfigValues) -> String {
             let table = values.dllOverrides ?? [:]
             guard !table.isEmpty else { return "none — the bottle's own overrides apply" }
@@ -306,7 +308,8 @@ extension AppCommand {
             var values = GameConfig.game(appid)
             switch value {
             case GameRunner.wine:
-                values.runner = nil
+                // Stored, so the native default (``NWJSDefault``) leaves the game here.
+                values.runner = GameRunner.wine
                 values.nwjsRuntime = nil
             case GameRunner.nwjs:
                 guard let info = values.nwjs ?? NWJSGames.record(appID: appid) else {
@@ -318,7 +321,10 @@ extension AppCommand {
                         + "\(info.dir)/nw.dll")
                     throw SevoExit.failed
                 }
-                let wanted = await NWJSRuntime.release(forGameVersion: info.version)
+                guard let wanted = NWJSRuntime.release(forGameVersion: info.version) else {
+                    Sevo.printError("app \(appid): no NW.js release fits version \(info.version)")
+                    throw SevoExit.failed
+                }
                 do {
                     _ = try await NWJSRuntime.ensure(version: wanted) { label, fraction in
                         let percent = fraction.map { " \(Int($0 * 100))%" } ?? ""
@@ -374,6 +380,8 @@ extension AppCommand {
             print("overlay \(overlay.value.rawValue) (\(overlay.source))")
             let limit = GameConfig.frameRateLimit(bottle: bottle, game: appid)
             print("fps-limit \(limit.value.rawValue) (\(limit.source))")
+            let decoding = GameConfig.videoDecoding(bottle: bottle, game: appid)
+            print("video-decoding \(decoding.value.rawValue) (\(decoding.source))")
             print("runner \(values.runner ?? GameRunner.wine)")
             if let info = values.nwjs {
                 print(info.summary)
@@ -404,6 +412,7 @@ extension AppCommand {
             let processors = GameConfig.processors(bottle: bottle, game: appid)
             let overlay = GameConfig.overlayDetail(bottle: bottle, game: appid)
             let limit = GameConfig.frameRateLimit(bottle: bottle, game: appid)
+            let decoding = GameConfig.videoDecoding(bottle: bottle, game: appid)
             let values = GameConfig.game(appid)
             var payload: [String: Any] = [
                 "appid": appid,
@@ -434,6 +443,9 @@ extension AppCommand {
                 ],
                 "fps-limit": [
                     "value": limit.value.framesPerSecond, "source": limit.source.description,
+                ],
+                "video-decoding": [
+                    "value": decoding.value.rawValue, "source": decoding.source.description,
                 ],
                 "dll-overrides": values.dllOverrides ?? [:],
                 "switches": Dictionary(uniqueKeysWithValues: ConfigSwitches.all.map {

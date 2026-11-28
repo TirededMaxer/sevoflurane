@@ -60,6 +60,33 @@ Do not send messages to other people as part of diagnosis without authorization.
 token described under [Who may call the ports](#who-may-call-the-ports).
 Debug test hosts never start a client or register the background helper.
 
+## What the app depends on inside Steam
+
+Steam ships a new client every few weeks and promises nothing about its
+insides. Everything the app reaches for in there is listed once, in
+`Core/Steam/SteamSurface*.swift`: the `SteamClient` methods it calls and the
+argument count each takes, the window calls and browser views it answers, the
+stores on `window` and their members, the webpack class maps it finds by
+their keys, class names, popup names, routes and `steam://` links. Each entry
+says what the app uses it for and carries a probe.
+
+- **Swift takes the names from the catalog**: `SteamSurface.Call.runGame.path`,
+  `.invocation(…)` for a call's JavaScript, `SteamSurface.Popup`,
+  `SteamSurface.WindowCall`.
+- **Injected JavaScript spells the names out**, in `steamclient_shim.js` and
+  in the scripts held in Swift strings, so a script stays readable and can be
+  pasted into `sevo eval`. `SteamSurfaceDriftTests` reads every script and
+  fails when one names a Steam internal the catalog lacks, when a
+  `SteamClient` call passes another argument count than the catalog records,
+  and when the catalog lists a name no source uses. A new dependency goes in
+  the catalog in the same change.
+- **`sevo steam audit`** runs every probe against a client's `steamui` files
+  and prints what is missing or changed. It reads files and starts nothing,
+  so it checks a client that is not installed.
+- **`Tools/steam-canary.sh`** downloads the public beta's `steamui` package
+  from Valve, unpacks it in a scratch folder of its own and audits it. The beta leads the stable client by days: what is missing there
+  is what breaks next.
+
 ## Fidelity rules
 
 The non-obvious bugs in this project are almost always a violation of one of
@@ -175,12 +202,18 @@ session per ask is how this project has wedged CEF twice.
 Every listener binds `127.0.0.1` and refuses a foreign `Host` or a browser
 `Origin` (`Supervision/LoopbackGate.swift`). Headers are the sender's to
 choose, so that holds back web pages and nothing else. `:8764`, `:8766` and
-`/__eval` on `:8762` also answer 401 to any request without the
-`X-Sevo-Token` header holding this account's token (`Core/ControlToken.swift`):
-32 random bytes in `~/Library/Application Support/Sevoflurane/Control/token`,
-mode 0600 in a 0700 directory, made by whichever process asks first. Another
-account on the Mac cannot read it. A program of the same account can, and is
-admitted, as it could run `sevo` anyway. A Debug installation keeps its own
+`/__eval` on `:8762` also answer 401 to any request without an `X-Sevo-Auth`
+header: a time and an HMAC over the request, keyed by this account's token
+(`Core/Client/ControlToken.swift`). The token is 32 random bytes in
+`~/Library/Application Support/Sevoflurane/Control/token`, mode 0600 in a 0700
+directory, made by whichever process asks first, and it never travels: a
+process that takes a port while its owner is down receives signatures, each
+good for one request for a minute. Another account on the Mac cannot read the
+token. A program of the same account can, and is admitted, as it could run
+`sevo` anyway. The page's own ports (`:8760`–`:8762`) take a per-launch cookie
+only the app's web views hold, and the relay socket a key in its hello
+(`LoopbackSession`). Steam's DevTools port `:8765` is Chromium's own and takes
+no credential: another account on the Mac can reach it. A Debug installation keeps its own
 under `Sevoflurane Debug`.
 
 The sockets and pages Steam's UI uses (`:8761`, `:8763`, the `:8762` bundle,
@@ -222,8 +255,53 @@ compiles it:
 | SevofluraneThumbnail | `SevofluraneThumbnail/`, `Shared/` |
 
 Code the helper needs goes in `Supervision/`, and code `sevo` needs too goes
-in `Core/`. Neither folder may import SwiftUI, WebKit or Propofol;
-`SevofluraneTests/HelperSourcesTests` fails if one does.
+in `Core/`. Neither folder may import SwiftUI, WebKit or Propofol.
+
+### Where a file goes
+
+Inside a root, folders name a domain or a role; moving a file between them
+changes nothing in the project.
+
+- `Core/`: `Foundation/` (process, deadline, path and parsing helpers),
+  `Bottle/`, `Engine/`, `Client/` (the client's lifecycle and CDP), `Steam/`
+  (Steam's files and data), `Games/` (with `NWJS/` and `HoYo/`), `Config/`,
+  `Runs/`, `Community/` (stats and compatibility), `Diagnostics/`, `Setup/`.
+- `Sevoflurane/`: `App/` (the delegate, menus, activation), `Services/` (work
+  with no screen of its own), `Stores/` (`@Observable` state and its
+  `*Environment` seams), `Views/` (`Settings/`, `MenuBar/`, `Windows/`,
+  `Prompts/`, `Setup/`, `Design/`), `Bridge/` and `Web/` (Steam's UI), `Demo/`
+  and `Gallery/` (fixtures).
+
+A file holds views or a store, never both: a panel's model goes to `Stores/`
+beside its view in `Views/`.
+
+### The boundary, checked on every build
+
+The app target's first phase, *Boundary lint*, runs `Tools/BoundaryLint` over
+every source folder and marks what it finds at the line in Xcode:
+
+| Rule | What it refuses |
+|---|---|
+| `ui-import` | SwiftUI, WebKit or Propofol imported in `Core/`, `Supervision/`, `Shared/`, `Sevo/` or `SevofluraneDaemon/` |
+| `store-swiftui` | SwiftUI imported in `Sevoflurane/Stores/` or `Services/` |
+| `view-io` | a `View` (or an extension of one) naming `FileManager`, `URLSession`, `Subprocess`, `Process(`, `JSONDecoder`, `JSONSerialization`, `UserDefaults`, `EventLog`, `Data(contentsOf:)`, `String(contentsOf:)`, `sysctl` or `proc_*` |
+| `view-task-on-appear` | `.onAppear { Task { … } }`; `.task` cancels when the view goes |
+| `view-state-count` | more than 6 `@State` in one view warns, more than 10 fails |
+| `view-state-private` | an `@State` that is not private |
+| `view-init` | a view init, or a stored property's initial value, calling anything but a type's own initializer: it runs on every parent render |
+| `view-body-length` | a `body` or `some View` member over 60 lines (a warning) |
+
+`Tools/BoundaryLint/baseline.json` counts the violations each file had when
+the rules arrived. Up to that count they are warnings; one more fails the
+build. Fixing one prints a note: run the tool with `--write-baseline` and
+commit the smaller baseline, so it only shrinks. To run it by hand:
+
+```bash
+swift run --package-path Tools/BoundaryLint boundary-lint --root .
+```
+
+Its rules have their own tests: `swift test --package-path Tools/BoundaryLint`.
+`SevofluraneTests/HelperSourcesTests` keeps the `ui-import` check as a backstop.
 
 ## Watching a game or the client from outside
 
@@ -294,9 +372,8 @@ the "quit unexpectedly" dialog for the game's bundle (`Core/GameEnding.swift`).
   `gameoverlay_renderer.txt` (one file, rewritten by every process that
   loads the overlay renderer — copy it at once).
 - **App status without the UI**: `sevo status --json`, or
-  `:8764/status` and `:8764/windows` (every window the app owns, role,
-  visibility) with the token, through the `sevocurl` function in
-  `PLAYTESTING.md`. CDP
+  `sevo control /status` and `sevo control /windows` (every window the app
+  owns, role, visibility). CDP
   liveness: `curl 127.0.0.1:8765/json/version`.
 - **Killing steam.exe for a test**: any `ps | grep <pattern>` where the
   pattern also appears in your own shell line matches and kills your own
@@ -326,15 +403,15 @@ the "quit unexpectedly" dialog for the game's bundle (`Core/GameEnding.swift`).
 ## Reporting bugs
 
 Use the issue templates: one for Steam and the app, one for a game, one for
-a feature. Every report wants the diagnostics zip — **Settings › Diagnostics ›
-Diagnostics archive** or `sevo diag` — which holds the app's logs, a `sevo doctor`
+a feature. Every report wants the diagnostics zip — **Settings › Diagnostics › Reports ›
+Save Diagnostics** or `sevo diag` — which holds the app's logs, a `sevo doctor`
 report, the active engine's `engine-info.json`, the bottle's env files, the
 game launcher bundles, Steam's own bootstrap, connection, webhelper,
 game-process and console logs, this month's run records with the logs the
 games in them wrote for themselves, and the last two days of crash reports
 from the engine's processes. `--no-steam-logs` leaves Steam's own logs out. The Wine
 log already carries errors and exceptions for every launch; turn on Settings ›
-Engine › Log every library a game loads (`sevo bottle config wine-debug on`)
+Diagnostics › Log every library a game loads (`sevo bottle config wine-debug on`)
 only when a game fails to start and the library it could not resolve is the
 question.
 

@@ -23,8 +23,9 @@ in short.
 | `sevo status` | Engine, bottle, client, bridge, supervision and app, in one line. |
 | `sevo app list` / `sevo app info <appid>` | The library, and one game's overview. |
 | `sevo app launch <appid>` | Launches through Steam and waits for the game's window. |
+| `sevo app install <appid> [--from-steam-for-mac]` | Queues an install. With the flag, the macOS version comes from the copy Steam for Mac has: cloned into the bottle's library and checked by Steam, with nothing downloaded. |
 | `sevo app terminate <appid>` | Stops a game — its processes first, then Steam's record — and waits for it to go. |
-| `sevo app config <appid> [key] [value]` | A game's own settings: `renderer`, `upscaler`, `windows`, `hud`, `fps`, `overlay` (1-3: frame rate, frame time card, plus CPU/GPU/power/temperature), `fps-limit` (off or 30-120), `fps-graph`, `menu-bar` (a program's menus in the macOS menu bar), `dll`, `env NAME=value` (a variable the game starts with), `processors`, and more. With no key it prints every setting and the level it comes from. |
+| `sevo app config <appid> [key] [value]` | A game's own settings: `renderer`, `upscaler`, `windows`, `hud`, `fps`, `overlay` (1-3: frame rate, frame time card, plus CPU/GPU/power/temperature), `fps-limit` (off or 30-120), `fps-graph`, `video-decoding` (hardware or software; software for a video that stays blank), `menu-bar` (a program's menus in the macOS menu bar), `dll`, `env NAME=value` (a variable the game starts with), `processors`, and more. With no key it prints every setting and the level it comes from. |
 | `sevo app repair-dll <appid> <dll>` | For "X.dll was not found": installs the package that carries it and pins the fix to that game. |
 | `sevo program list` / `launch <id>` / `add <path>` | Windows programs added outside Steam. Their ids start at 2000000000 and work with `sevo app config`. |
 | `sevo bottle config [key] [value]` / `sevo bottle deps` | Defaults for every game, and the Windows runtimes and fonts installed in the bottle. The key `msync` switches msync+, Dormison's fork of CrossOver's msync. |
@@ -37,6 +38,7 @@ in short.
 | `sevo debug on` / `off` | Records everything until the app quits. Needs the app running. |
 | `sevo streamer on` / `off` / `status` | Streamer Mode: Steam's windows show a chosen name and picture, no wallet balance, and friends as AI models. A running app reloads Steam's windows to apply it. |
 | `sevo client restart` / `sevo recover [--deep]` | Restarts Steam, or brings a stuck client back; `--deep` also clears its web cache and repairs it. |
+| `sevo steam audit [--bundle <folder>] [--json]` | Checks a Steam client's `steamui` files for every part of Steam's interface the app depends on, and lists what is missing or changed. Reads files only; exits 1 when something is missing. |
 | `sevo sync sweep [--json]` | msync+'s lost-wake sweep: wakes threads left asleep on an available object (a game that exited mid-set can strand steam.exe's main thread) and names the object and its holders. Safe with a game running; recover runs it before restarting. |
 | `sevo daemon repair` | Re-registers the background helper when it will not start. |
 | `sevo storage [--games]` | What Sevoflurane, the bottle and each game occupy. |
@@ -85,7 +87,7 @@ in short.
 
 | Part | What it records | Where | Read it with |
 |---|---|---|---|
-| Run record | Engine, renderer, tuning, upscaler, first window, duration, exit, last exception, renderer notes, frame-rate summary, busy threads while focused (`threads`; a game spinning one per processor is offered a `processors` cap) | `~/Library/Application Support/Sevoflurane/Runs/<yyyy-MM>.jsonl` | `sevo runs [--json]` |
+| Run record | Engine, renderer, tuning, upscaler, first window, duration, exit, last exception, renderer notes, frame-rate summary, busy threads while focused (`threads`; a game spinning one per processor is offered a `processors` cap), a video decoder fed and answering nothing (`video`; the game is offered the other `video-decoding`) | `~/Library/Application Support/Sevoflurane/Runs/<yyyy-MM>.jsonl` | `sevo runs [--json]` |
 | Frame trace | Every frame's time from the driver's present counter, one CSV per run (Dormison) | `…/Sevoflurane/Runs/traces/`; labels in `labels.json` there | `sevo perf` |
 | Stall watch | Each process's CPU time every 2 s. After 15 s with no CPU and no present it releases, continues, then kills the game | the run record's exit, `killed after a stall` | `sevo runs` |
 | Collected report | Wine's exception trail, macOS `.ips` files, Unreal/Unity/NW.js logs, Steam's logs, `manifest.json` | `~/Library/Application Support/Sevoflurane/Reports/<run>/` | Finder, the Reports window |
@@ -106,7 +108,7 @@ redaction:
 
 ## The community game database
 
-With sharing on (Settings › General › Community), every run that drew a frame
+With sharing on (Settings › General › Privacy), every run that drew a frame
 or lasted 20 s is sent to the public Sevoflurane game database after it
 closes: appid, executable name, engine, renderer, settings, resolution, frame
 rates, and the Mac's model, chip, GPU cores and memory tier. Requests are
