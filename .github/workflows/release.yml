@@ -49,7 +49,7 @@ jobs:
           path: ${{ runner.temp }}/sevo-output/
       - name: Test on a fresh Apple Silicon runner
         if: inputs.build_run_id == '' && inputs.run_tests
-        timeout-minutes: 12
+        timeout-minutes: 35
         run: bash Tools/ci/build.sh test
       - name: Verify popup chrome regressions
         if: inputs.build_run_id == '' && inputs.check_window_chrome

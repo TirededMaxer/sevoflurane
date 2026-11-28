@@ -10,14 +10,17 @@ set -u
 
 lint="$SRCROOT/Tools/BoundaryLint"
 scratch="${BUILD_DIR%/Build/*}/BoundaryLint"
-tool="$scratch/release/boundary-lint"
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    scratch="$RUNNER_TEMP/sevo-build/BoundaryLint"
+fi
+tool="$scratch/debug/boundary-lint"
 
 if [[ ! -x "$tool" || -n "$(find "$lint/Package.swift" "$lint/Sources" -newer "$tool" -print -quit)" ]]; then
     mkdir -p "$scratch"
     # A clean environment: Xcode's build settings would steer SwiftPM's own build.
     if ! env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
         xcrun swift build --package-path "$lint" --scratch-path "$scratch" \
-        -c release --product boundary-lint > "$scratch/build.log" 2>&1; then
+        -c debug --product boundary-lint > "$scratch/build.log" 2>&1; then
         echo "warning: BoundaryLint did not build (see $scratch/build.log); the boundary is unchecked this build"
         exit 0
     fi

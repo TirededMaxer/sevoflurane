@@ -267,7 +267,6 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 0B33EFFB30290E6100182A68 /* Build configuration list for PBXNativeTarget "Sevoflurane" */;
 			buildPhases = (
-				0BAA00000000000000200001 /* Boundary lint */,
 				0B33EFD630290E5E00182A68 /* Sources */,
 				0B33EFD730290E5E00182A68 /* Frameworks */,
 				0B33EFD830290E5E00182A68 /* Resources */,
@@ -277,6 +276,7 @@
 				0BAA000000000000000F0007 /* Embed sevo */,
 				0BAA000000000000000E000B /* Embed Foundation Extensions */,
 				0BAA0000000000000011000B /* Embed Dock tile plug-in */,
+				0BAA00000000000000200001 /* Boundary lint */,
 			);
 			buildRules = (
 			);
