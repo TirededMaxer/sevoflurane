@@ -31,18 +31,7 @@ struct MenuBarView: View {
                 SetupUnfinishedNotice(setup: setup)
                 FooterBar(host: host, supervisor: supervisor, isSettingUp: true) { confirmingQuit = true }
             } else {
-                SupervisorNotice(host: host, supervisor: supervisor)
-                if let session = supervisor.session { SessionNotice(session: session) }
-                HostPressureNotice(supervisor: supervisor)
-                GamesColumn(
-                    host: host, supervisor: supervisor, graphics: graphics,
-                    quickLaunch: quickLaunch, presentation: presentation,
-                )
-                BottleIncompleteChip(summary: bottleSummary)
-                    .font(.system(size: 10))
-                    .padding(.horizontal, Theme.Space.sm)
-                SteamRow(host: host, supervisor: supervisor)
-                FooterBar(host: host, supervisor: supervisor, graphics: graphics) { confirmingQuit = true }
+                clientControls
             }
         }
         // Tighter than Propofol's `lg`: the rows carry their own inset.
@@ -84,6 +73,21 @@ struct MenuBarView: View {
             graphics.refresh()
             UpdateSummary.shared.checkOnce()
         }
+    }
+
+    @ViewBuilder private var clientControls: some View {
+        SupervisorNotice(host: host, supervisor: supervisor)
+        if let session = supervisor.session { SessionNotice(session: session) }
+        HostPressureNotice(supervisor: supervisor)
+        GamesColumn(
+            host: host, supervisor: supervisor, graphics: graphics,
+            quickLaunch: quickLaunch, presentation: presentation,
+        )
+        BottleIncompleteChip(summary: bottleSummary)
+            .font(.system(size: 10))
+            .padding(.horizontal, Theme.Space.sm)
+        SteamRow(host: host, supervisor: supervisor)
+        FooterBar(host: host, supervisor: supervisor, graphics: graphics) { confirmingQuit = true }
     }
 
     private static let titleCapInset: CGFloat = {

@@ -121,7 +121,7 @@ struct FooterBar: View {
                     }
                     Divider()
                     Button("Open Event Log", systemImage: "doc.text") {
-                        NSWorkspace.shared.open(EventLog.fileURL)
+                        NSApp.sendAction(#selector(AppDelegate.showEventLog(_:)), to: nil, from: nil)
                     }
                     debugModeItem
                     Toggle(isOn: Binding(
@@ -144,6 +144,33 @@ struct FooterBar: View {
                 .accessibilityLabel("More actions")
             }
             .help("Reload, restart, and the event log")
+    }
+
+    /// The playtest switch, and, while a client is up, the restart that carries it to the
+    /// client. The engine half is read at a program's start, so a running Steam keeps the
+    /// channels it booted with.
+    @ViewBuilder private var debugModeItem: some View {
+        let debug = DebugModeSwitch.shared
+        Toggle(isOn: Binding(get: { debug.isOn }, set: { debug.set($0) })) {
+            Label("Debug Mode", systemImage: "ladybug")
+        }
+        // Whole literals: joined with `+` they become a `String`, which `help` shows unlocalized.
+        .help(Engine.active.supportsEnvFiles
+            ? Text("Logs library loads, renderer errors, and the engine's frame trail. Stops when the app quits.")
+            : Text("Logs more of what Sevoflurane does. The engine's own logging needs Dormison. Stops when the app quits."))
+        if debug.isOn, isClientUp {
+            Button("Restart Steam to Apply Debug Mode") {
+                supervisor.restartNow(reason: "debug mode")
+            }
+        }
+    }
+
+    /// Whether a client is running under the environment debug mode just changed.
+    private var isClientUp: Bool {
+        switch supervisor.health {
+        case .healthy, .degraded, .waitingForSignIn: true
+        case .starting, .launching, .restarting, .gaveUp, .paused: false
+        }
     }
 }
 
