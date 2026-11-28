@@ -12,6 +12,7 @@
 		0BAA000000000000000E000C /* SevofluraneThumbnail.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 0BAA000000000000000E0001 /* SevofluraneThumbnail.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		0BAA000000000000000F0001 /* sevo in Embed sevo */ = {isa = PBXBuildFile; fileRef = 0BAA000000000000000F0002 /* sevo */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		0BAA000000000000000F0003 /* ArgumentParser in Frameworks */ = {isa = PBXBuildFile; productRef = 0BAA000000000000000F0004 /* ArgumentParser */; };
+		0BAA0000000000000011000C /* SevofluraneDockTile.docktileplugin in Embed Dock tile plug-in */ = {isa = PBXBuildFile; fileRef = 0BAA00000000000000110001 /* SevofluraneDockTile.docktileplugin */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */

@@ -51,6 +51,7 @@ for helper in (stage / "Contents/Helpers").iterdir():
         sign(helper, empty)
 for extension in (stage / "Contents/PlugIns").glob("*.appex"):
     sign(extension, repo / "SevofluraneThumbnail/SevofluraneThumbnail.entitlements")
+sign(stage / "Contents/PlugIns/SevofluraneDockTile.docktileplugin", empty)
 daemon = stage / "Contents/Library/LaunchAgents/SevofluraneDaemon"
 sign(daemon, repo / "SevofluraneDaemon/Microphone.entitlements")
 sign(stage, repo / "Sevoflurane/Microphone.entitlements")

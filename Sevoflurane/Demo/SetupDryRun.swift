@@ -398,14 +398,10 @@
                 + "/v ShowSystray /t REG_SZ /d N /f")
             log(#"would run: wine --bottle \#(name) reg add "HKCU\Software\Wine\Mac Driver" "#
                 + "/v StatusItems /t REG_SZ /d N /f")
-            if Engine.active.keepsSDLBus {
-                log(#"would run: wine --bottle \#(name) reg delete "#
-                    + #"HKLM\System\CurrentControlSet\Services\winebus /v "Enable SDL" /f"#)
-            } else {
-                log(#"would run: wine --bottle \#(name) reg add "#
-                    + #"HKLM\System\CurrentControlSet\Services\winebus "#
-                    + #"/v "Enable SDL" /t REG_DWORD /d 0 /f"#)
-            }
+            let sdlValue = Engine.active.keepsSDLBus ? "1" : "0"
+            log(#"would run: wine --bottle \#(name) reg add "#
+                + #"HKLM\System\CurrentControlSet\Services\winebus "#
+                + #"/v "Enable SDL" /t REG_DWORD /d \#(sdlValue) /f"#)
         }
 
         func endWineProcesses(inBottle name: String) async {

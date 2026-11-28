@@ -391,20 +391,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             SteamLibraryShortcuts.shared.bridge = bridge
             SteamLibraryShortcuts.shared.onAliases = { [host] in host.shortcutPrograms = $0 }
             supervisor.onHealthy = { SteamLibraryShortcuts.shared.sync() }
+            // Apply the controller bus and tray settings before starting Steam.
+            await provisioner.configureBottle(named: SteamBottle.name)
             host.bootstrap()
             supervisor.start()
             // The client's own cookie jar is the app's web session; mirrored
             // once at start, refreshed per browser view.
             WebSessionCookies.bridge = bridge
             WebSessionCookies.refresh()
-            // Reasserted on every boot so a client update or registry rewrite
-            // cannot bring the Wine tray icon back.
-            await provisioner.configureBottle(named: SteamBottle.name)
         }
-        // Never swap the app mid-wizard: a preloading runtime defers this to
-        // the wizard's finish.
         if !holdingWindows {
-                openPendingPrograms()
+            openPendingPrograms()
         }
     }
 
