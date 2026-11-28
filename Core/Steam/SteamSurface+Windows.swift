@@ -79,8 +79,8 @@ nonisolated extension SteamSurface {
             case .contextMenu: "menus, as panels that take no focus"
             case .friendsList: "the friends list's window"
             case .chat: "chat windows"
-            case .notificationToasts: "Steam's own toasts, which stay hidden"
-            case .desktopOverlay, .gamepadOverlay: "the in-game overlay's panel"
+            case .notificationToasts: "the toast surface shared between desktop and in-game delivery"
+            case .desktopOverlay, .gamepadOverlay: "overlay windows rendered by the Windows client"
             case .popupWindow: "dialogs, placed by the app"
             }
         }
@@ -118,15 +118,16 @@ nonisolated extension SteamSurface {
     static let browserViewMethods = [
         "LoadURL", "ReplaceURL", "Reload", "GoBack", "GoForward", "SetVisible", "SetBounds", "GetBounds",
         "SetFocus", "CanGoBackward", "CanGoForward", "PostMessage", "Destroy",
+        "DialogResponse", "Paste", "FindInPage", "StopFindInPage", "SetSteamURLCallback",
     ]
 
     /// The browser-view methods the shim answers with nothing: stacking
-    /// order, glass, Steam Input, the VR keyboard, find in page.
+    /// order, glass, Steam Input, the VR keyboard.
     static let browserViewNoOps = [
         "SetWindowStackingOrder", "AddGlass", "EnableSteamInput", "NotifyUserActivation",
-        "SetTouchGesturesToCancel", "HandleContextMenuCommand", "SetSteamURLCallback",
-        "SetShowContextMenuCallback", "SetBlockedProtocols", "Paste", "FindInPage", "StopFindInPage",
-        "DialogResponse", "SetVRKeyboardVisibility", "AddHeader",
+        "SetTouchGesturesToCancel", "HandleContextMenuCommand",
+        "SetShowContextMenuCallback", "SetBlockedProtocols",
+        "SetVRKeyboardVisibility", "AddHeader",
     ]
 
     /// The `SteamClient.BrowserView` methods the shim has.
@@ -137,16 +138,16 @@ nonisolated extension SteamSurface {
     /// The events a native browser view fires at Steam's page.
     static let browserViewEvents = [
         "set-title", "history-changed", "can-go-back-forward-changed", "start-request", "start-loading",
-        "finished-request", "load-error",
+        "finished-request", "load-error", "before-close", "toggle-find-in-page", "find-in-page-results",
     ]
 
     /// Events Steam's code listens for with `.on(` that a browser view never
-    /// fires here: find in page, tabs, security badges and favicons, and the
+    /// fires here: tabs, security badges and favicons, and the
     /// events of other emitters (`message`, `openchange`, `virtualfocus`).
     static let browserViewEventsNotFired = [
-        "before-close", "blocked-request", "ctrl-tab-pressed", "favicon-urls-changed", "find-in-page-results",
+        "blocked-request", "ctrl-tab-pressed", "favicon-urls-changed",
         "input-blocked", "message", "new-tab", "node-has-focus", "openchange", "page-security",
-        "toggle-find-in-page", "virtualfocus",
+        "virtualfocus",
     ]
 
     /// Why a field of an answer the app gives has no probe.

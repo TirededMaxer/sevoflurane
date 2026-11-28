@@ -31,13 +31,13 @@ nonisolated extension SteamSurface {
         global("g_PopupManager", "every popup Steam has open, by name"),
         global("g_FriendsUIApp", "the friends list, chats, message sounds"),
         global("friendStore", "friends' names and states"),
-        global("NotificationStore", "the toast Steam is about to show, for a Mac notification"),
+        global("NotificationStore", "the Steam toast queue shared between renderers"),
         global("MainWindowBrowserManager", "the main window's current route"),
         Entry(.global, "webpackChunksteamui", "reaching Steam's modules", .moduleRegistry),
     ]
 
     static let members: [Entry] = boot + library + details + filters + navigation + popups + modals
-        + friends + notifications + clientAnswers + streamer + react
+        + friends + chatSync + notifications + clientAnswers + streamer + react
 
     private static let boot: [Entry] = [
         member("GetServicesInitialized", "whether the client's UI has finished booting", passes: 0),
@@ -93,12 +93,18 @@ nonisolated extension SteamSurface {
     ]
 
     private static let navigation: [Entry] = [
+        member("NavigateToSteamWeb", "opening a Steam web URL in the desktop client", passes: 1),
         member("Navigator", "the main window's navigator"),
         member("Home", "sending the main window to the library", passes: 0),
         member("m_lastLocation", "the game page the main window shows"),
     ]
 
     private static let popups: [Entry] = [
+        member("strName", "attaching the popup browser view to its Steam window"),
+        member("OnScrollParentScroll", "removing showcase drag listeners from their original window"),
+        member("m_refOuter", "removing showcase drag listeners from their original window"),
+        member("m_refSortableContainer", "removing showcase drag listeners from their original window"),
+        member("m_resizeObserver", "removing showcase drag listeners from their original window"),
         member("m_mapPopups", "every popup by name"),
         member("GetPopups", "sevo app install: finding the license dialog", passes: 0),
         member("m_popup", "a popup's window object"),
@@ -107,43 +113,70 @@ nonisolated extension SteamSurface {
     ]
 
     private static let modals: [Entry] = [
-        member("ModalManager", "finding modals whose popup is gone"),
-        member("modals", "the modals Steam holds open"),
-        member("legacy_popup_modals", "the modals shown in popups of their own"),
-        member("RemoveModal", "dismissing a modal its popup left up", passes: 1),
         member("fnOnClose", "closing a popup modal the way Steam does"),
         member("Hide", "closing a menu through its own instance", passes: 0),
     ]
 
     private static let friends: [Entry] = [
         member("GetDefaultBrowserContext", "the context Steam opens friends windows in", passes: 0),
-        member("m_DesktopApp", "the desktop friends app"),
-        member("ShowChatUnreadMessages", "opening the oldest unread conversation", passes: 1),
         member("ShowPopupFriendsList", "opening the friends list", passes: 3),
         member("UIStore", "the friends UI's store"),
-        member("ShowFriendChatDialogWhenReady", "opening a chat from a Mac notification", passes: 4),
-        member("BPlayChatRoomNotificationSound", "whether a group message makes a sound", passes: 0),
-        member("BPlayMessageSound", "whether a friend's message makes a sound", passes: 0),
+        member("ShowFriendChatDialogWhenReady", "opening a friend conversation", passes: 4),
         member("SettingsStore", "the friends settings"),
-        member("FriendsSettings", "the friends settings"),
-        member("bSounds_PlayMessage", "whether messages make a sound"),
-        member("AudioPlaybackManager", "refusing Steam's own message sounds"),
-        member("PlayAudioURL", "refusing Steam's own message sounds", passes: 1),
         member("BShowIncomingChatMessages", "refusing chat windows nobody asked for", passes: 0),
-        member("GetFriendState", "a sender's name for a Mac notification", passes: 1),
-        member("GetAccountID", "the one method of Steam's id object GetFriendState calls", passes: 0),
         member("GetPlayer", "a friend's own sound setting", passes: 1),
     ]
 
+    private static let chatSync: [Entry] = [
+        member("CMInterface", "the Steam connection used by chat"),
+        member("GetServiceTransport", "the Steam connection used by chat", passes: 0),
+        member("logged_on", "the Steam connection used by chat"),
+        member("ConvertTo64BitString", "the Steam connection used by chat", passes: 0),
+        member("Body", "observing the outcome of Steam chat operations", passes: 0),
+        member("SendMsg", "observing the outcome of Steam chat operations"),
+        member("SendNotification", "observing the outcome of Steam chat operations"),
+        member("DispatchMessage", "observing the outcome of Steam chat operations"),
+        member("Hdr", "observing the outcome of Steam chat operations", passes: 0),
+        member("GetEResult", "observing the outcome of Steam chat operations", passes: 0),
+        member("AckChatMessage", "recognizing chat history and read-state service messages"),
+        member("AckMessage", "recognizing chat history and read-state service messages"),
+        member("DeleteChatMessages", "recognizing chat history and read-state service messages"),
+        member("SendChatMessage", "recognizing chat history and read-state service messages"),
+        member("SendMessage", "recognizing chat history and read-state service messages"),
+        member("UpdateMessageReaction", "recognizing chat history and read-state service messages"),
+        member("ChatStore", "finding open friend and group conversations"),
+        member("FriendChatStore", "finding open friend and group conversations"),
+        member("GetAllChats", "finding open friend and group conversations", passes: 0),
+        member("FindChatRoom", "finding open friend and group conversations", passes: 2),
+        member("GetFriendChat", "finding open friend and group conversations", passes: 2),
+        member("unique_id", "finding open friend and group conversations"),
+        member("currentChatRoomGroups", "finding open friend and group conversations"),
+        member("chatRoomList", "finding open friend and group conversations"),
+        member("time_last_message", "refreshing chat history and read state"),
+        member("time_last_ack", "refreshing chat history and read state"),
+        member("chat_messages", "refreshing chat history and read state"),
+        member("m_bChatLogsLoaded", "refreshing chat history and read state"),
+        member("LoadFriendMessageSessions", "refreshing chat history and read state", passes: 0),
+        member("LoadMyChatRooms", "refreshing chat history and read state", passes: 0),
+        member("GetMessagesFromTimeRange", "refreshing chat history and read state", passes: 5),
+        member("MergeChatHistoryChunk", "refreshing chat history and read state", passes: 1),
+        member("InternalLoadChatLogs", "refreshing chat history and read state", passes: 1),
+        member("UpdateLastAckTimeFromServer", "refreshing chat history and read state", passes: 1),
+        member("GetMostRecentChatMsg", "updating the preview of the sender's own message", passes: 0),
+        member("unAccountID", "updating the preview of the sender's own message"),
+        member("CheckShouldNotify", "updating the preview of the sender's own message", passes: 3),
+        member("strMessage", "updating the preview of the sender's own message"),
+    ]
+
     private static let notifications: [Entry] = [
-        member("CurrentToastSubscribableValue", "the toast Steam is about to show"),
+        member("DispatchNextToast", "handing off a displayed toast between renderers", passes: 0),
+        member("PopNextToastNotification", "handing off a displayed toast between renderers"),
+        member("m_rgNotificationToasts", "handing off a displayed toast between renderers"),
+        member("notification_id", "handing off a displayed toast between renderers"),
         member("Subscribe", "hearing each toast", passes: 1),
         member("eType", "a toast's kind (8 a friend's message, 9 a group's); a launch option's type"),
         member("eSource", "where a toast came from"),
         member("notificationID", "a toast's id"),
-        member("toObject", "a toast's payload as plain fields", passes: 0),
-        member("steamid_sender", "who sent the message a toast is about"),
-        member("game_name", "the game a toast is about"),
     ]
 
     /// Fields of what the client answers and of what Steam hands the calls
@@ -174,10 +207,12 @@ nonisolated extension SteamSurface {
         member("flVerticalScale", "the monitor's scale, answered to GetDefaultMonitorDimensions"),
         member("nFullWidth", "the monitor's size, answered to GetDefaultMonitorDimensions"),
         member("nFullHeight", "the monitor's size, answered to GetDefaultMonitorDimensions"),
-        unprobed("nAvailableWidth", "the monitor's usable area, answered to GetDefaultMonitorDimensions", unread),
-        unprobed("nAvailableHeight", "the monitor's usable area, answered to GetDefaultMonitorDimensions", unread),
-        unprobed("nAvailableLeft", "the monitor's usable area, answered to GetDefaultMonitorDimensions", unread),
-        unprobed("nAvailableTop", "the monitor's usable area, answered to GetDefaultMonitorDimensions", unread),
+        member("nFullLeft", "the display bounds Steam uses when placing windows"),
+        member("nFullTop", "the display bounds Steam uses when placing windows"),
+        member("nUsableLeft", "the display bounds Steam uses when placing windows"),
+        member("nUsableTop", "the display bounds Steam uses when placing windows"),
+        member("nUsableWidth", "the display bounds Steam uses when placing windows"),
+        member("nUsableHeight", "the display bounds Steam uses when placing windows"),
     ]
 
     /// What Streamer Mode reads to learn the names and pictures it hides.

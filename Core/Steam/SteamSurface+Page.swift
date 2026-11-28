@@ -51,6 +51,18 @@ nonisolated extension SteamSurface {
     }
 
     static let cssClasses: [Entry] = [
+        cssClass("ModalDialogPopup", "distinguishing modal headers from desktop chrome"),
+        cssClass("socialListTab", "friends search header"),
+        cssClass("tabLabel", "friends search header label"),
+        cssClass("TabSearchActive", "the expanded friends search field"),
+        cssClass("friendListHeaderContainer", "friends popup title area"),
+        cssClass("titleBarContainer", "chat popup title area"),
+        cssClass("ChatTabs", "chat tabs in the popup title area"),
+        cssClass("chatTabSetContainer", "insetting chat tabs beside the window controls"),
+        cssClass("inclient", "the desktop chat tab strip"),
+        cssClass("VZ6x_grhNkIYJG__jEEyp", "fitting the reconnect dialog to its popup"),
+        cssClass("_1TR3CCCdSmI-0MXucYBuP2", "the reconnect loading view"),
+        cssClass("no-drag", "keeping Steam controls out of the desktop drag region"),
         cssClass("TitleBar", "hiding Steam's window controls; the drag region"),
         cssClass("title-area", "hiding Steam's window controls; the drag region"),
         cssClass("title-bar-actions", "hiding a popup's window controls"),
@@ -58,7 +70,6 @@ nonisolated extension SteamSurface {
         cssClass("title-area-highlight", "left out of the drag region; hidden in windows with macOS chrome"),
         cssClass("singleWindowFocusBar", "hidden in windows with macOS chrome"),
         cssClass("currentUserContainer", "stretching the friends list's header under the macOS title bar"),
-        cssClass("Gradient", "stretching the friends list's header gradient"),
         cssClass("FullModalOverlay", "finding a modal overlay its popup left up"),
         cssClass("DialogButton", "Steam's button look for the version menu's buttons"),
         cssClass("_DialogLayout", "Steam's button look for the version menu's buttons"),

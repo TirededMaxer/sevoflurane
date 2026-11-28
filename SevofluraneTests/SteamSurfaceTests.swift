@@ -120,8 +120,8 @@ struct SteamSurfaceTests {
 
     @Test
     func `a handler written in place is counted`() throws {
-        let script = "SteamClient.Overlay.RegisterForOverlayActivated((e,t,n,r,i)=>{this.Set(e,t,n)})"
-        let (status, detail) = try answer(entry(for: .registerForOverlayActivated), script: script)
+        let script = "SteamClient.Apps.RegisterForGameActionStart((e,t,n,r,i)=>{this.Set(e,t,n)})"
+        let (status, detail) = try answer(entry(for: .registerForGameActionStart), script: script)
         #expect(status == .changed)
         #expect(detail.contains("take 5"))
     }

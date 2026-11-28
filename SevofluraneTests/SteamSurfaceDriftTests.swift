@@ -397,7 +397,7 @@ private enum Sources {
     /// shim itself puts there.
     static let browserGlobals: Set<String> = [
         "SteamClient", "WebSocket", "Event", "addEventListener", "removeEventListener", "blur", "cancelAnimationFrame",
-        "clearTimeout", "close", "closed", "dispatchEvent", "document", "fetch", "focus", "getComputedStyle",
+        "clearTimeout", "close", "closed", "dispatchEvent", "document", "fetch", "focus", "getComputedStyle", "getSelection",
         "innerHeight", "innerWidth", "location", "moveTo", "name", "open", "opener", "parent", "postMessage",
         "requestAnimationFrame", "requestIdleCallback", "resizeTo", "screenX", "screenY", "setTimeout", "webkit",
     ]

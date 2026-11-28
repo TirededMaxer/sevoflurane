@@ -12,7 +12,6 @@ nonisolated extension SteamSurface {
         // Apps
         case addShortcut = "SteamClient.Apps.AddShortcut"
         case browseScreenshotForApp = "SteamClient.Apps.BrowseScreenshotForApp"
-        case cancelGameAction = "SteamClient.Apps.CancelGameAction"
         case continueGameAction = "SteamClient.Apps.ContinueGameAction"
         case createDesktopShortcutForApp = "SteamClient.Apps.CreateDesktopShortcutForApp"
         case getGameActionDetails = "SteamClient.Apps.GetGameActionDetails"
@@ -55,8 +54,6 @@ nonisolated extension SteamSurface {
         case registerForShowInstallWizard = "SteamClient.Installs.RegisterForShowInstallWizard"
         case setCreateShortcuts = "SteamClient.Installs.SetCreateShortcuts"
         // Overlay
-        case registerForOverlayActivated = "SteamClient.Overlay.RegisterForOverlayActivated"
-        case setOverlayState = "SteamClient.Overlay.SetOverlayState"
         // Screenshots
         case showScreenshotsOnDisk = "SteamClient.Screenshots.ShowScreenshotsOnDisk"
         // Settings
@@ -64,7 +61,6 @@ nonisolated extension SteamSurface {
         case setSetting = "SteamClient.Settings.SetSetting"
         // Storage
         case deleteKey = "SteamClient.Storage.DeleteKey"
-        case getString = "SteamClient.Storage.GetString"
         // System
         case getProxyInfo = "SteamClient.System.Network.GetProxyInfo"
         case openFileDialog = "SteamClient.System.OpenFileDialog"
@@ -127,8 +123,6 @@ nonisolated extension SteamSurface.Call {
             Facts(passes: 4, use: "adding a Windows program to the library")
         case .browseScreenshotForApp:
             Facts(use: "routed to Finder: a game's screenshot folder")
-        case .cancelGameAction:
-            Facts(passes: 1, use: "canceling a launch from the Mac's launch-option chooser")
         case .continueGameAction:
             Facts(passes: 2, use: "answering a launch-option request with the chosen option")
         case .createDesktopShortcutForApp:
@@ -199,10 +193,6 @@ nonisolated extension SteamSurface.Call {
             Facts(passes: 1, handler: [1], use: "knowing the install wizard opened")
         case .setCreateShortcuts:
             Facts(passes: 2, use: "sevo app install: no Windows shortcuts")
-        case .registerForOverlayActivated:
-            Facts(passes: 1, handler: [4], use: "showing the overlay with its game (pid, app id, active)")
-        case .setOverlayState:
-            Facts(passes: 2, use: "closing the overlay on Shift+Tab")
         case .showScreenshotsOnDisk:
             Facts(use: "routed to Finder: a game's screenshot folder")
         case .openWindowsMicSettings:
@@ -211,8 +201,6 @@ nonisolated extension SteamSurface.Call {
             Facts(passes: 2, use: "restoring Steam's rendering settings after Low Power Mode")
         case .deleteKey:
             Facts(passes: 1, use: "forgetting a remembered launch option")
-        case .getString:
-            Facts(passes: 1, use: "reading the remembered launch option")
         case .getProxyInfo:
             Facts(passes: 0, use: "the main-thread probe")
         case .openFileDialog:
