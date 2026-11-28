@@ -484,7 +484,10 @@ final class SteamWebHost {
     /// Load Steam's own root. Steam selects the focused toast renderer; the
     /// bridge synchronizes consumed IDs between its two UI contexts.
     private func loadContextPage(_ webView: WKWebView) {
-        webView.load(URLRequest(url: Self.uiURL))
+        Task(name: "Load the Steam UI") {
+            await LoopbackSessionCookie.install()
+            webView.load(URLRequest(url: Self.uiURL))
+        }
     }
 
     func reload() {

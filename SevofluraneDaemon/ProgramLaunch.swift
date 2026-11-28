@@ -62,10 +62,39 @@ extension BottleSupervisor {
         await prepareLaunch(appID: id)
         stageGraphics(for: name, renderer: explicit, appID: id)
         programsSpawnedAt[id] = .now
+        let logOffset = KernelDriverFailure.size()
         ConfigMaterializer.materialize(bottle: SteamBottle.name, prefix: SteamBottle.root)
+        let launched = await announceStart(of: name, id: id)
         await ClientLifecycle.launchInBottle(AdoptedPrograms.invocation(program))
         note("started \(program.url.lastPathComponent) in \(SteamBottle.name)")
-        return nil
+        watchForKernelDriverFailure(name, id: id, from: logOffset)
+        return .success(launched)
+    }
+
+    /// Tells the app the program's process is about to be spawned
+    /// (``AppLink/announceProgramStart(programID:)``). Called once per launch,
+    /// after every refusal a launch can meet and before its spawn.
+    private func announceStart(of name: String, id: Int) async -> ProgramLaunchReply {
+        let recorded = await app.announceProgramStart(programID: id)
+        if !recorded {
+            note(
+                app.isAttached
+                    ? "Sevoflurane did not take the notice that \(name) is starting; this run has no record"
+                    : "Sevoflurane is not running, so this run of \(name) has no record",
+            )
+        }
+        return ProgramLaunchReply(recorded: recorded)
+    }
+
+    /// Reads Wine's log for a minute after a program starts. A kernel driver
+    /// that failed to load while nothing of the program drew is noted, and
+    /// the app explains it.
+    private func watchForKernelDriverFailure(_ exe: String, id: Int, from offset: UInt64) {
+        Task(name: "Watch \(exe) for a kernel driver failure") {
+            guard let driver = await KernelDriverFailure.watch(from: offset, program: exe) else { return }
+            note("\(exe) showed no window; it tried to load the kernel driver \(driver), which Wine cannot load")
+            await app.announceKernelDriverFailure(programID: id, driver: driver)
+        }
     }
 
     /// Whether a Windows program of that file name runs anywhere on this Mac.

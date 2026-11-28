@@ -33,8 +33,10 @@ extension SteamBridge {
             guard name.range(of: #"^[a-zA-Z0-9_-]+[.]svg$"#, options: .regularExpression) != nil else {
                 return .error(404, "Not Found")
             }
-            let glyphs = SteamBottle.steamRoot.appendingPathComponent("controller_base/images/api/light")
-            return Self.serveFile(under: glyphs, path: name)
+            let glyphs = SteamBottle.steamRoot.appendingPathComponent("controller_base/images/api")
+            let light = Self.serveFile(under: glyphs.appendingPathComponent("light"), path: name)
+            if light.status != 404 { return light }
+            return Self.serveFile(under: glyphs.appendingPathComponent("dark"), path: name)
         }
         return Self.serveFile(under: SteamBottle.steamui, path: request.path)
     }

@@ -8,7 +8,7 @@ out="$RUNNER_TEMP/sevo-output"
 mkdir -p "$work" "$out"
 export SEVO_EMBED_ENGINE=0
 stage="${1:-all}"
-common=(-project Sevoflurane.xcodeproj -scheme Sevoflurane
+common=(-continueBuildingAfterErrors -project Sevoflurane.xcodeproj -scheme Sevoflurane
     -destination 'platform=macOS,arch=arm64'
     -clonedSourcePackagesDirPath "$work/SourcePackages"
     -onlyUsePackageVersionsFromResolvedFile
