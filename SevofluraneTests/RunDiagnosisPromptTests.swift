@@ -82,8 +82,9 @@ struct RunDiagnosisPromptTests {
         let (prompt, shown) = Self.prompt()
         #expect(prompt.offer(record))
         #expect(shown.records.count == 1)
-        let model = CrashPromptModel(record: record)
-        #expect(model.title == "Totally Accurate Battle Simulator quit with an error while starting.")
+        #expect(shown.causes == [[.quitWhileStarting]])
+        #expect(RunDiagnosis.findings(for: record).first?.sentence
+            == "Totally Accurate Battle Simulator quit with an error while starting.")
         // A window shown, but gone again within the first seconds, is still starting.
         record.windowAfterSeconds = 3
         #expect(Self.raises(record))
@@ -101,9 +102,36 @@ struct RunDiagnosisPromptTests {
     }
 
     @Test
-    func `a crash keeps the crash wording`() {
-        let model = CrashPromptModel(record: Self.record())
-        #expect(model.title == "Totally Accurate Battle Simulator stopped unexpectedly.")
+    func `a crash keeps the crash wording and opens on the report`() {
+        let record = Self.record()
+        let findings = RunDiagnosis.findings(for: record)
+        #expect(findings.first?.sentence == "Totally Accurate Battle Simulator stopped unexpectedly.")
+        let model = RunDiagnosisModel(
+            record: record, findings: findings,
+            defaults: Self.freshDefaults(), settings: InMemorySettingsEnvironment(), ledger: nil,
+        )
+        #expect(model.face == .report)
+        #expect(model.opensOnReport)
+        #expect(!model.canStopAsking)
+    }
+
+    @Test
+    func `a suggested fix leads the panel of a crashed run, with the crash left to it`() {
+        let suggestion = SuggestedFix(
+            fix: KnownFix(
+                appID: 508_440, exePattern: nil, title: "TABS", values: ConfigValues(renderer: .d3dmetal),
+                reason: "Measured.",
+            ),
+            evidence: FixEvidence(
+                macs: 2, without: .init(values: ConfigValues(renderer: .dxmt), runs: 15, failed: 11),
+                with: .init(values: nil, runs: 6, failed: 0),
+            ),
+        )
+        let (prompt, shown) = Self.prompt(suggested: [suggestion])
+        #expect(prompt.offer(Self.record()))
+        #expect(shown.causes == [[.suggestedFix]])
+        // A run that ended well reads no suggestion.
+        #expect(!prompt.offer(Self.record(t: "2026-09-18T12:00:00Z", exit: RunRecord.Exit(kind: .user, code: 0))))
     }
 
     @Test
@@ -138,10 +166,10 @@ struct RunDiagnosisPromptTests {
     func `the panel names the game and the known failure`() {
         var record = Self.record()
         record.runtime = "unity"
-        let model = CrashPromptModel(record: record)
-        #expect(model.title == "Totally Accurate Battle Simulator stopped unexpectedly.")
-        #expect(model.known?.id == "unity-exit-1-no-window")
-        #expect(model.knownSentence?.contains("Player.log") == true)
+        let first = RunDiagnosis.findings(for: record).first
+        #expect(first?.cause == .unityStartup)
+        #expect(first?.sentence == "Totally Accurate Battle Simulator failed while starting and never drew a window.")
+        #expect(first?.evidence.contains("Player.log") == true)
     }
 
     /// The hook the app installs, exercised through the recorder that fires

@@ -62,8 +62,8 @@ struct SettingsSidebarTests {
             try await settle(window)
             // Picking a result moves the selection while the widest set of
             // rows is on screen.
-            bindings.category = cycle.isMultiple(of: 2) ? .engine : .games
-            bindings.highlighted = .engineWindows
+            bindings.category = cycle.isMultiple(of: 2) ? .graphics : .games
+            bindings.highlighted = .graphicsWindows
             try await settle(window)
             bindings.searchText = "en"
             try await settle(window)

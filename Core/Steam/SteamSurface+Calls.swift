@@ -79,6 +79,15 @@ nonisolated extension SteamSurface {
         // WebChat
         case setNumChatsWithUnreadPriorityMessages = "SteamClient.WebChat.SetNumChatsWithUnreadPriorityMessages"
 
+        case displayClientNotification = "SteamClient.ClientNotifications.DisplayClientNotification"
+        case registerForNotifications = "SteamClient.Notifications.RegisterForNotifications"
+        case getOverlayBrowserInfo = "SteamClient.Overlay.GetOverlayBrowserInfo"
+        case registerOverlayBrowserInfoChanged = "SteamClient.Overlay.RegisterOverlayBrowserInfoChanged"
+        case allocateSharedConnection = "SteamClient.SharedConnection.AllocateSharedConnection"
+        case getOverlayChatBrowserInfo = "SteamClient.WebChat.GetOverlayChatBrowserInfo"
+        case registerOverlayChatBrowserInfoChanged = "SteamClient.WebChat.RegisterOverlayChatBrowserInfoChanged"
+        case openURLInClient = "SteamClient.WebChat.OpenURLInClient"
+
         /// The method's dotted path, `SteamClient.Apps.RunGame`.
         var path: String { rawValue }
 
@@ -220,6 +229,22 @@ nonisolated extension SteamSurface.Call {
             Facts(passes: 0, use: "reconnecting after the Mac wakes or the network returns")
         case .startShutdown:
             Facts(passes: 1, use: "asking the client to quit")
+        case .displayClientNotification:
+            Facts(use: "the desktop page leaves delivery to the original Steam notification service")
+        case .registerForNotifications:
+            Facts(use: "delivering Steam notifications to the active desktop renderer")
+        case .getOverlayBrowserInfo:
+            Facts(use: "keeping game overlay browsers in the Windows client")
+        case .registerOverlayBrowserInfoChanged:
+            Facts(use: "keeping overlay browser registrations in the Windows client")
+        case .allocateSharedConnection:
+            Facts(use: "connecting desktop chat to the same Steam session")
+        case .getOverlayChatBrowserInfo:
+            Facts(use: "keeping overlay chat windows inside the Windows client")
+        case .registerOverlayChatBrowserInfoChanged:
+            Facts(use: "keeping overlay chat registrations in the Windows client")
+        case .openURLInClient:
+            Facts(use: "opening desktop chat links through the client")
         case .setNumChatsWithUnreadPriorityMessages:
             Facts(use: "listened in on: the unread-chat count for the menu bar")
         }
