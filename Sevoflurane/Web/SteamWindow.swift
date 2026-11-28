@@ -1053,7 +1053,7 @@ extension SteamWindow: NSWindowDelegate {
         guard role == .bigPicture, hasControllerFocus != focused,
               let context = host?.context?.webView else { return }
         hasControllerFocus = focused
-        context.evaluateJavaScript("window.SteamClient?.Input?.ForceConfiguratorFocus?.(\(focused))")
+        context.evaluateJavaScript(SteamSurface.Call.forceConfiguratorFocus.invocation(String(focused)))
     }
 
     func windowDidResignKey(_: Notification) {

@@ -46,6 +46,8 @@ nonisolated extension SteamSurface {
         // InstallFolder
         case browseFilesInFolder = "SteamClient.InstallFolder.BrowseFilesInFolder"
         case getInstallFolders = "SteamClient.InstallFolder.GetInstallFolders"
+        // Input
+        case forceConfiguratorFocus = "SteamClient.Input.ForceConfiguratorFocus"
         // Installs
         case continueInstall = "SteamClient.Installs.ContinueInstall"
         case getInstallManagerInfo = "SteamClient.Installs.GetInstallManagerInfo"
@@ -185,6 +187,8 @@ nonisolated extension SteamSurface.Call {
             Facts(passes: 0, use: "sevo app install: the wizard's next page")
         case .getInstallManagerInfo:
             Facts(passes: 0, steamCalls: false, use: "sevo app install; the main-thread probe")
+        case .forceConfiguratorFocus:
+            Facts(passes: 1, use: "selecting the Steam controller layout for the focused Big Picture window")
         case .openInstallWizard:
             Facts(passes: 2, use: "opening Steam's install wizard for one game on this computer")
         case .openUninstallWizard:
