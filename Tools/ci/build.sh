@@ -8,7 +8,7 @@ out="$RUNNER_TEMP/sevo-output"
 mkdir -p "$work" "$out"
 export SEVO_EMBED_ENGINE=0
 stage="${1:-all}"
-common=(-continueBuildingAfterErrors -project Sevoflurane.xcodeproj -scheme Sevoflurane
+common=(-project Sevoflurane.xcodeproj -scheme Sevoflurane
     -destination 'platform=macOS,arch=arm64'
     -clonedSourcePackagesDirPath "$work/SourcePackages"
     -onlyUsePackageVersionsFromResolvedFile
@@ -46,7 +46,6 @@ if [[ "$stage" == test || "$stage" == all ]]; then
             CODE_SIGN_IDENTITY=- ENABLE_HARDENED_RUNTIME=NO \
             -testLanguage en -testRegion US -resultBundlePath "$work/$group.xcresult" test \
             > "$out/$group-tests.log" 2>&1 || test_status=$?
-        xcrun xcresulttool get test-results summary --path "$work/$group.xcresult" > "$out/$group-test-summary.json"
         if [[ "$test_status" != 0 ]]; then
             python3 - "$out/$group-tests.log" <<'PY_FAILURES'
 import sys
@@ -58,6 +57,7 @@ PY_FAILURES
             tail -30 "$out/$group-tests.log"
             exit "$test_status"
         fi
+        xcrun xcresulttool get test-results summary --path "$work/$group.xcresult" > "$out/$group-test-summary.json"
     done
     python3 - "$out" <<'PY_SUMMARY'
 import json,sys
