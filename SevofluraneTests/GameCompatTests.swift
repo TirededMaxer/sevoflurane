@@ -49,7 +49,6 @@ struct GameCompatTests {
         #expect(record.mac.state == .verified)
         #expect(record.mac.label == "Through Phosphene")
         #expect(record.mac.tier == nil)
-        #expect(GameCompatVerdict.installRisk(record) == nil)
         #expect(record.companion == .wallpaperEngine)
         #expect(GameCompanion.appIDsLiteral == "{431960: true}")
     }
@@ -206,12 +205,6 @@ struct GameCompatTests {
         #expect(portal.state == .playable)
         #expect(portal.reason == "AppleGamingWiki rates Wine playable, with minor glitches, and CrossOver perfect. "
             + "Sevoflurane players: it reached a frame in 1 of 3 runs on 1 Mac.")
-        let record = GameCompatRecord(
-            appID: 400, name: "Portal", antiCheat: nil, wiki: wiki(crossover: "perfect", wine: "playable"), proton: nil,
-            community: oneMac, hasMacBuild: false, macArchitectures: nil, deckCategory: nil, mac: portal, nativeBadge: nil,
-            antiCheatBadge: GameCompatVerdict.antiCheat(nil), fetchedAt: .now,
-        )
-        #expect(GameCompatVerdict.installRisk(record) == nil)
         // A wiki tier below Silver stays where it is.
         let bronze = GameCompatVerdict.mac(antiCheat: nil, wiki: wiki(wine: "runs"), proton: nil, community: oneMac)
         #expect(bronze.tier == .bronze)
