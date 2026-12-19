@@ -140,6 +140,22 @@ struct LoopbackRewriteTests {
     }
 
     @Test
+    func `both forms of client image URLs resolve to Steam rather than disk`() {
+        let hash = "fef49e7fa7e1997310d705b2a6158ff8dc1cdfeb"
+        let paths = ["", "_medium", "_full"].map { "/clientassets/avatars/" + hash + $0 + ".jpg" }
+            + ["/clientassets/achievements/440/" + hash + ".jpg"]
+        for path in paths {
+            #expect(LoopbackAssets.loopbackPath(for: path) == path)
+            #expect(LoopbackAssets.loopbackPath(for: LoopbackAssets.pathPrefix + path) == path)
+            #expect(LoopbackAssets.isClientSynthesized(path))
+        }
+        #expect(LoopbackAssets.loopbackPath(for: "/public/images/avatar.png") == nil)
+        #expect(LoopbackAssets.loopbackPath(for: "/clientassets/avatars-other/test.jpg") == nil)
+        #expect(!LoopbackAssets.isClientSynthesized("/clientassets/avatars/%2e%2e/config"))
+        #expect(!LoopbackAssets.isClientSynthesized("/clientassets/achievements/..%5Cconfig"))
+    }
+
+    @Test
     func `a client endpoint's head does not carry a path out of it`() {
         #expect(!LoopbackAssets.isClientSynthesized("/screenshots/../config/loginusers.vdf"))
         #expect(!LoopbackAssets.isClientSynthesized("/gamerecordings/%2e%2e/userdata/1/config/localconfig.vdf"))

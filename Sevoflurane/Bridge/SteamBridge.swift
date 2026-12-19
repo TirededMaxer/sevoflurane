@@ -198,10 +198,8 @@ actor SteamBridge {
         if request.method == "GET", request.path.hasPrefix(Self.customImagesPrefix) {
             return Self.handleCustomImageRequest(request)
         }
-        let loopback = request.path.hasPrefix(LoopbackAssets.pathPrefix + "/")
-        let path = loopback
-            ? LoopbackAssets.unprefixed(String(request.path.dropFirst(LoopbackAssets.pathPrefix.count)))
-            : request.path
+        let loopback = LoopbackAssets.loopbackPath(for: request.path)
+        let path = loopback ?? request.path
         let glyphPrefix = "/steaminputglyphs/"
         if path.hasPrefix(glyphPrefix) {
             guard request.method == "GET" || request.method == "HEAD" else {
@@ -214,8 +212,8 @@ actor SteamBridge {
             let glyphs = steamRoot.appendingPathComponent("controller_base/images/api/knockout")
             return Self.serveFile(under: glyphs, path: name)
         }
-        if loopback {
-            return await handleLoopbackRequest(request)
+        if let loopback {
+            return await handleLoopbackRequest(request, path: loopback)
         }
         guard request.method == "GET" else { return .error(405, "Method Not Allowed") }
         return Self.serveFile(under: SteamBottle.steamui, path: request.path)

@@ -26,9 +26,19 @@ nonisolated enum LoopbackAssets {
     /// Endpoints only the client answers (synthesized in memory, or read from
     /// `userdata`, which the bridge withholds), so the bridge fetches them
     /// inside CEF.
-    static let clientSynthesized = [
+    private static let clientImages = ["/clientassets/avatars/", "/clientassets/achievements/"]
+    static let clientSynthesized = clientImages + [
         "/windows/icon", "/overlays/thumbnail", "/gamerecordings/", "/screenshots/",
     ]
+
+    /// Steam emits both absolute avatar URLs (rewritten under /__loopback)
+    /// and root-relative image URLs, notably for achievement icons.
+    static func loopbackPath(for path: String) -> String? {
+        if path.hasPrefix(pathPrefix + "/") {
+            return unprefixed(String(path.dropFirst(pathPrefix.count)))
+        }
+        return clientImages.contains(where: path.hasPrefix) && isClientSynthesized(path) ? path : nil
+    }
 
     /// A path under ``pathPrefix`` with the route's own URL stripped from its
     /// head, as often as it repeats. The bundle prefixes a value with the
