@@ -218,8 +218,8 @@ extension SteamBridge {
         return response
     }
 
-    /// One synthetic client path, fetched inside SharedJSContext and handed
-    /// back as bytes: the client answers these from memory.
+    /// Resolve client-owned resources in SharedJSContext with the original
+    /// query (including font names and cache versions).
     private func fetchFromClient(_ target: String) async -> HTTPResponse {
         guard let cdp = try? await ensureCDP() else {
             noteLoopbackMiss(target, "the client is not reachable")
@@ -228,7 +228,7 @@ extension SteamBridge {
         let expression = """
         (async () => {
           try {
-            const r = await fetch(\(JSLiteral.string(target)));
+            const r = await fetch(\(JSLiteral.string(target)), {mode: "same-origin", redirect: "error"});
             if (!r.ok) return "";
             const b = await r.blob();
             if (b.size > \(Self.clientAssetCap(for: target))) return "";
@@ -256,7 +256,8 @@ extension SteamBridge {
     /// segments) take a logged 404. A full-resolution screenshot gets 32 MB,
     /// ~43 MB as base64, inside CDPClient's 64 MB message.
     private static func clientAssetCap(for target: String) -> Int {
-        target.hasPrefix("/screenshots/") ? 32 * 1024 * 1024 : 4 * 1024 * 1024
+        let large = ["/screenshots/", "/gamerecordings/", "/uioverrides/movies/", "/assets/", "/clientassets/libraryhero/"]
+        return (large.contains(where: target.hasPrefix) ? 32 : 4) * 1024 * 1024
     }
 
     private nonisolated static func decodeDataURL(_ text: String) -> (type: String, body: Data)? {
@@ -287,9 +288,9 @@ extension SteamBridge {
     nonisolated static let customImagesPrefix = "/customimages/"
 
     /// `GET /customimages/<file>`, from the signed-in account's grid folder.
-    nonisolated static func handleCustomImageRequest(_ request: HTTPRequest) -> HTTPResponse {
+    nonisolated static func handleCustomImageRequest(_ path: String) -> HTTPResponse {
         guard let grid = SteamBottle.customArtwork else { return .error(404, "Not Found") }
-        return serveFile(under: grid, path: String(request.path.dropFirst(customImagesPrefix.count)))
+        return serveFile(under: grid, path: String(path.dropFirst(customImagesPrefix.count)))
     }
 
     // MARK: - Art

@@ -147,6 +147,15 @@
     })();
   })();
 
+  // Steam supplies some URLs only at runtime, including the library hero
+  // and its blur. Keep query strings and fragments intact. The native route
+  // applies the same path checks as it does for URLs in JS and CSS.
+  function clientResource(value) {
+    var origin = "https://steamloopback.host";
+    if (typeof value !== "string" || !value.startsWith(origin + "/")) return null;
+    return location.origin + "/__loopback" + value.slice(origin.length);
+  }
+
   /* ---- same-origin egress -------------------------------------------------
      Steam's web properties allow a cross-origin read from
      https://steamloopback.host, the origin CEF gives the client's UI, and from
@@ -166,6 +175,8 @@
       try {
         var u = new URL(String(url), location.href);
         if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+        var local = clientResource(u.href);
+        if (local) return local;
         var host = u.hostname.toLowerCase();
         for (var i = 0; i < HOSTS.length; i++) {
           if (host === HOSTS[i] || host.endsWith("." + HOSTS[i])) {
@@ -333,7 +344,13 @@
     if (Array.isArray(v)) return v.map(dec);
     if (v && typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype) {
       var dobj = {};
-      Object.keys(v).forEach(function (k) { dobj[k] = dec(v[k]); });
+      Object.keys(v).forEach(function (k) {
+        // Leave messages, names and other ordinary strings unchanged.
+        var item = v[k];
+        var resource = typeof item === "string" && /(?:url|uri|path|image|icon|thumbnail)$/i.test(k)
+          ? clientResource(item) : null;
+        dobj[k] = resource || dec(item);
+      });
       return dobj;
     }
     return v;

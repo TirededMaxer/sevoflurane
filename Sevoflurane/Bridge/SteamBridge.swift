@@ -195,11 +195,11 @@ actor SteamBridge {
         if request.path == "/__web" {
             return await handleWebRequest(request)
         }
-        if request.method == "GET", request.path.hasPrefix(Self.customImagesPrefix) {
-            return Self.handleCustomImageRequest(request)
-        }
         let loopback = LoopbackAssets.loopbackPath(for: request.path)
         let path = loopback ?? request.path
+        if request.method == "GET", path.hasPrefix(Self.customImagesPrefix) {
+            return Self.handleCustomImageRequest(path)
+        }
         let glyphPrefix = "/steaminputglyphs/"
         if path.hasPrefix(glyphPrefix) {
             guard request.method == "GET" || request.method == "HEAD" else {

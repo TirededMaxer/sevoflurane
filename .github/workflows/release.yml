@@ -58,6 +58,8 @@ jobs:
       - name: Build the Release application
         if: inputs.build_run_id == ''
         timeout-minutes: 20
+        env:
+          SEVO_SKIP_TESTS: ${{ !inputs.run_tests }}
         run: bash Tools/ci/build.sh release
       - name: Sign, verify and package
         if: inputs.build_run_id == ''

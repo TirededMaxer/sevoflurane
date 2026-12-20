@@ -23,21 +23,22 @@ nonisolated enum LoopbackAssets {
     /// ``clientOrigin``.
     static let pathPrefix = "/__loopback"
 
-    /// Endpoints only the client answers (synthesized in memory, or read from
-    /// `userdata`, which the bridge withholds), so the bridge fetches them
-    /// inside CEF.
-    private static let clientImages = ["/clientassets/avatars/", "/clientassets/achievements/"]
-    static let clientSynthesized = clientImages + [
-        "/windows/icon", "/overlays/thumbnail", "/gamerecordings/", "/screenshots/",
+    /// Steam's virtual resources. Route only named client endpoints, never
+    /// arbitrary paths in the install or the account's userdata directory.
+    private static let clientDirectories = [
+        "/clientassets/avatars/", "/clientassets/achievements/",
+        "/clientassets/libraryhero/", "/clientassets/libraryheroblur/",
+        "/assets/", "/steaminputuservirtualmenuicon/", "/gamenotes/",
+        "/gamerecordings/", "/screenshots/", "/game_markers/",
+        "/uioverrides/movies/", "/systemreports/",
     ]
 
-    /// Steam emits both absolute avatar URLs (rewritten under /__loopback)
-    /// and root-relative image URLs, notably for achievement icons.
+    /// The same resource can arrive via a rewritten URL or a relative URL.
     static func loopbackPath(for path: String) -> String? {
         if path.hasPrefix(pathPrefix + "/") {
             return unprefixed(String(path.dropFirst(pathPrefix.count)))
         }
-        return clientImages.contains(where: path.hasPrefix) && isClientSynthesized(path) ? path : nil
+        return isClientSynthesized(path) ? path : nil
     }
 
     /// A path under ``pathPrefix`` with the route's own URL stripped from its
@@ -52,15 +53,30 @@ nonisolated enum LoopbackAssets {
         return path
     }
 
-    /// Whether a path under ``pathPrefix`` is one of ``clientSynthesized``,
-    /// judged decoded. Any dot segment is refused: the client resolves them,
-    /// encoded ones included, so `/screenshots/../config` would read what
-    /// ``privateDirectories`` withholds.
+    /// Check both the literal route and the decoded components. Only Steam
+    /// resolves the current account, font variant, and controller icon set.
     static func isClientSynthesized(_ path: String) -> Bool {
-        guard let decoded = path.removingPercentEncoding, !decoded.contains("\\") else { return false }
-        let segments = decoded.split(separator: "/", omittingEmptySubsequences: false)
-        guard !segments.contains(where: { $0 == "." || $0 == ".." }) else { return false }
-        return clientSynthesized.contains(where: decoded.hasPrefix)
+        guard path.hasPrefix("/"), !path.hasPrefix("//"),
+              let decoded = path.removingPercentEncoding,
+              !decoded.contains("\\"), !decoded.contains("%"),
+              !decoded.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains),
+              !decoded.split(separator: "/").contains(where: { $0 == "." || $0 == ".." })
+        else { return false }
+        switch path {
+        case "/windows/icon", "/overlays/thumbnail", "/custom_fonts/clientui.uifont":
+            return true
+        default:
+            break
+        }
+        if clientDirectories.contains(where: path.hasPrefix) { return true }
+        if path.hasPrefix("/appdetails/") {
+            return path.dropFirst().wholeMatch(of: #/appdetails/(?:[0-9]+|achievement_progress)\.json/#) != nil
+        }
+        if path.hasPrefix("/cloudstorage/") {
+            return path.dropFirst().wholeMatch(of: #/cloudstorage/cloud-storage-namespace(?:s|-[0-9]+(?:\.modified)?)\.json/#) != nil
+        }
+        return path.hasPrefix("/appcontrollericons")
+            && path.dropFirst().wholeMatch(of: #/appcontrollericons[0-9]+/.+/#) != nil
     }
 
     static var pageOrigin: String { "http://127.0.0.1:\(BridgePorts.steamUI)" }

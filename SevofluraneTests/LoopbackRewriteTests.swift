@@ -156,6 +156,30 @@ struct LoopbackRewriteTests {
     }
 
     @Test
+    func `relative and rewritten virtual resources share the client route`() {
+        for path in [
+            "/assets/730/markers.svg", "/clientassets/libraryhero/730/library_hero_schinese.jpg",
+            "/clientassets/libraryheroblur/730/library_hero_blur.jpg", "/custom_fonts/clientui.uifont",
+            "/steaminputuservirtualmenuicon/ghost.png", "/appcontrollericons730/set/icon.png",
+            "/appdetails/730.json", "/appdetails/achievement_progress.json", "/cloudstorage/cloud-storage-namespaces.json",
+            "/cloudstorage/cloud-storage-namespace-1.modified.json", "/gamenotes/notes.png",
+            "/uioverrides/movies/startup.webm", "/systemreports/1",
+        ] {
+            #expect(LoopbackAssets.loopbackPath(for: path) == path)
+            #expect(LoopbackAssets.loopbackPath(for: LoopbackAssets.pathPrefix + path) == path)
+            #expect(LoopbackAssets.isClientSynthesized(path))
+        }
+        for path in [
+            "/clientassets/other/test", "/appdetails/config.json", "/cloudstorage/other.json",
+            "/custom_fonts/other.ttf", "/appcontrollericons-other/icons/a.png", "/assets/%2e%2e/config",
+            "/assets/..%5Cconfig", "/gamenotes/%252e%252e/data", "//assets/path",
+        ] {
+            #expect(!LoopbackAssets.isClientSynthesized(path))
+            #expect(LoopbackAssets.loopbackPath(for: path) == nil)
+        }
+    }
+
+    @Test
     func `a client endpoint's head does not carry a path out of it`() {
         #expect(!LoopbackAssets.isClientSynthesized("/screenshots/../config/loginusers.vdf"))
         #expect(!LoopbackAssets.isClientSynthesized("/gamerecordings/%2e%2e/userdata/1/config/localconfig.vdf"))
