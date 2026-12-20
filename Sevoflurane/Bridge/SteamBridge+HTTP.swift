@@ -13,47 +13,40 @@ extension SteamBridge {
             return .ok(Data(body.utf8), type: "application/json")
         }
         guard request.method == "GET" else { return .error(405, "Method Not Allowed") }
-        if request.path == "/" || request.path == "/index.html" {
-            if !request.query.contains("IN_CLIENT") {
-                // The bundle configures itself from location.search: without
-                // IN_CLIENT=true every service call queues forever, and
-                // without USE_POPUPS=true no window opens. Mirror the real
-                // SharedJSContext's params verbatim.
-                do {
-                    return try await .redirect(to: "/index.html" + liveSearch())
-                } catch {
-                    return .error(503, "Steam client unreachable")
-                }
-            }
-            return await injectedIndex()
+        guard request.path == "/" || request.path == "/index.html" else {
+            return .error(404, "Not Found")
         }
-        return .error(404, "Not Found")
+        // Take the current session from Steam even on reload. Do not redirect
+        // to a URL whose query must survive a second WebKit request.
+        do {
+            let client = try await ensureCDP()
+            let query = try await withDeadline(ClientLifecycle.cdpCallCap) {
+                try await client.evaluate("new URL(window.location.href).search")
+            }
+            guard let query, let setup = Self.bootstrapLocation(query) else {
+                log(.bridge, "Steam UI startup parameters are not ready")
+                return .error(503, "Steam client not ready")
+            }
+            return await injectedIndex(locationSetup: setup)
+        } catch {
+            return .error(503, "Steam client unreachable")
+        }
     }
 
-    /// The real SharedJSContext's query string, fetched live because
-    /// CLIENT_SESSION and the transport ports change on every client restart.
-    /// SILENT_STARTUP stays, matching the client's `-silent` launch, so Steam's
-    /// UI creates its desktop window hidden until `showSteam` shows it.
-    private func liveSearch() async throws -> String {
-        let cdp = try await ensureCDP()
-        let search = try await withDeadline(ClientLifecycle.cdpCallCap) {
-            try await cdp.evaluate("location.search")
-        } ?? ""
-        // The answer comes from whatever holds the DevTools port and goes
-        // into a `Location` header, so only query characters pass.
-        let kept = search.trimmingCharacters(in: CharacterSet(charactersIn: "?"))
-            .components(separatedBy: "&")
-            .filter { !$0.isEmpty && $0.unicodeScalars.allSatisfy(Self.queryCharacters.contains) }
-        return "?" + kept.joined(separator: "&")
+    /// Steam reads location.search as its modules initialize. Publish the
+    /// client's parameters on this document before any of those modules run.
+    /// Only the query comes from CEF. The WebKit origin and path are fixed.
+    nonisolated static func bootstrapLocation(_ query: String) -> String? {
+        guard query.hasPrefix("?"),
+              let parts = URLComponents(string: "/index.html" + query),
+              parts.fragment == nil,
+              parts.queryItems?.contains(where: { $0.name == "IN_CLIENT" && $0.value == "true" }) == true,
+              let encoded = parts.percentEncodedQuery else { return nil }
+        let target = JSLiteral.inlineString("/index.html?" + encoded)
+        return "history.replaceState(history.state, '', \(target));"
     }
 
-    private nonisolated static let queryCharacters = CharacterSet(
-        charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~%=+:,@/",
-    )
-
-    /// `text` re-serialized as a JSON object that cannot close the `<script>`
-    /// it is written into; nil when it is no object. The text is the DevTools
-    /// port's answer, and whoever holds that port chose it.
+    /// JSON embedded in the document must not end the script element.
     nonisolated static func scriptSafeJSON(_ text: String) -> String? {
         guard let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
               let data = try? JSONSerialization.data(withJSONObject: object),
@@ -76,7 +69,7 @@ extension SteamBridge {
         return response
     }
 
-    private func injectedIndex() async -> HTTPResponse {
+    private func injectedIndex(locationSetup: String) async -> HTTPResponse {
         let indexURL = SteamBottle.steamui.appendingPathComponent("index.html")
         guard let html = try? String(contentsOf: indexURL, encoding: .utf8) else {
             return .error(404, "steamui/index.html not found in the bottle")
@@ -90,7 +83,7 @@ extension SteamBridge {
             shape = Self.scriptSafeJSON(snapshot) ?? "{}"
         }
         let injected = "<head>"
-            + "<script>window.__sevoShape=\(shape);</script>"
+            + "<script>\(locationSetup)window.__sevoShape=\(shape);</script>"
             + "<script>\(shim)</script>"
             + StreamerMask.headTag(for: .current)
         guard let range = html.range(of: "<head>") else {
