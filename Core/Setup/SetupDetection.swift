@@ -68,8 +68,7 @@ nonisolated enum SetupProbe {
     static let crossoverPreviewApp = URL(fileURLWithPath: "/Applications/CrossOver Preview.app")
     static let crossoverBottles = SteamBottle.bottlesRoot
     static let managedEngines = Engine.managedRoot
-    private static let license = UserHome.url
-        .appendingPathComponent("Library/Preferences/com.codeweavers.CrossOver.license")
+    private static let licensePath = "Library/Preferences/com.codeweavers.CrossOver.license"
     private static let preferences = UserHome.url
         .appendingPathComponent("Library/Preferences/com.codeweavers.CrossOver.plist")
     private static let trialDays = 14.0
@@ -104,8 +103,13 @@ nonisolated enum SetupProbe {
               as? [String: Any] else { return nil }
         let version = info["CFBundleShortVersionString"] as? String ?? "?"
 
-        let licenseText = (try? String(contentsOf: license, encoding: .utf8)) ?? ""
-        let (licensed, expires) = parseLicense(licenseText)
+        let config = app.appendingPathComponent("Contents/SharedSupport/CrossOver/etc/CrossOver.conf")
+        let build = buildDate(from: (try? String(contentsOf: config, encoding: .utf8)) ?? "")
+        let (licensed, expires) = licenseStatus(
+            user: UserHome.url.appendingPathComponent(licensePath),
+            system: URL(fileURLWithPath: "/" + licensePath),
+            build: build,
+        )
 
         var trialExpired = false
         if !licensed,
@@ -123,24 +127,66 @@ nonisolated enum SetupProbe {
         )
     }
 
-    /// Parses the license, a plain INI (`[crossmac] … expires=YYYY/MM/DD`,
-    /// `[license] id=…`): licensed = a `[license]` id is present and any
-    /// expiry is in the future.
-    static func parseLicense(_ text: String, now: Date = .now) -> (licensed: Bool, expires: String?) {
-        var licensed = text.contains("[license]") && text.contains("id=")
+    /// CrossOver supports both per-user and all-users activation. An old
+    /// user record should not hide a covered machine-wide installation.
+    static func licenseStatus(user: URL, system: URL, build: Date?) -> (licensed: Bool, expires: String?) {
         var expires: String?
-        for line in text.split(whereSeparator: \.isNewline) where line.hasPrefix("expires=") {
-            let date = String(line.dropFirst("expires=".count))
-                .trimmingCharacters(in: .whitespaces)
-            expires = date
-            let formatter = DateFormatter()
-            formatter.dateFormat = "yyyy/MM/dd"
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            if let parsed = formatter.date(from: date) {
-                licensed = licensed && parsed > now
+        for url in [user, system] {
+            guard let text = try? String(contentsOf: url, encoding: .utf8) else { continue }
+            let status = parseLicense(text, build: build)
+            if status.licensed { return status }
+            expires = expires ?? status.expires
+        }
+        return (false, expires)
+    }
+
+    /// Use the installed product's UTC build day, not the file's copy date.
+    static func buildDate(from config: String) -> Date? {
+        guard let stamp = fields(in: config)["crossover.buildtimestamp"] else { return nil }
+        return utcDate(stamp, format: "yyyyMMdd'T'HHmmss'Z'")
+    }
+
+    /// The support end date limits upgrades. A covered build remains usable
+    /// after that day. CrossOver itself performs activation checks at launch.
+    static func parseLicense(_ text: String, build: Date? = nil) -> (licensed: Bool, expires: String?) {
+        let entries = fields(in: text)
+        let expires = entries["crossmac.expires"]
+        guard let id = entries["license.id"], !id.isEmpty else { return (false, expires) }
+        guard let expires else {
+            // Older perpetual records may only contain an ID.
+            return (entries["crossmac"] != nil || entries["crosslin"] == nil, nil)
+        }
+        guard let end = utcDate(expires, format: "yyyy/MM/dd") else { return (false, expires) }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        // If build metadata is absent, only infer coverage during support.
+        return (calendar.compare(build ?? .now, to: end, toGranularity: .day) != .orderedDescending, expires)
+    }
+
+    private static func utcDate(_ value: String, format: String) -> Date? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .gmt
+        formatter.dateFormat = format
+        return formatter.date(from: value)
+    }
+
+    /// Both files use INI sections. CrossOver.conf also quotes keys and values.
+    private static func fields(in text: String) -> [String: String] {
+        let trim = CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\"\u{FEFF}"))
+        var section = ""
+        var result: [String: String] = [:]
+        for raw in text.split(whereSeparator: \.isNewline) {
+            let line = raw.trimmingCharacters(in: trim)
+            if line.hasPrefix("["), line.hasSuffix("]") {
+                section = line.dropFirst().dropLast().lowercased()
+                result[section] = ""
+            } else if let separator = line.firstIndex(of: "=") {
+                let key = line[..<separator].trimmingCharacters(in: trim).lowercased()
+                result[section + "." + key] = line[line.index(after: separator)...].trimmingCharacters(in: trim)
             }
         }
-        return (licensed, expires)
+        return result
     }
 
     /// CrossOver's bottles (marked by `cxbottle.conf`) and the managed
