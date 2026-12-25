@@ -3,6 +3,10 @@ name: Cloud build and release
 on:
   workflow_dispatch:
     inputs:
+      use_macos_26:
+        description: Use the macOS 26 Apple Silicon runner if Xcode 27 runners are unavailable
+        type: boolean
+        default: false
       publish:
         description: Publish the verified build and retain only the newest Release
         type: boolean
@@ -29,7 +33,7 @@ permissions:
 
 jobs:
   release:
-    runs-on: xcode-27
+    runs-on: ${{ inputs.use_macos_26 && 'macos-26' || 'xcode-27' }}
     timeout-minutes: 60
     permissions:
       contents: write
